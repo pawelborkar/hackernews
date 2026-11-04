@@ -72,89 +72,6 @@ const HELP = [
   ['Esc', 'Clear selection or close']
 ];
 
-// --- Fallback Mock Data ---
-const FALLBACK_STORIES = [
-  {
-    id: 1,
-    objectID: '1',
-    title: 'Show HN: I redesigned Hacker News',
-    url: '',
-    author: 'elite_ux',
-    points: 845,
-    num_comments: 342,
-    created_at_i: Math.floor(Date.now() / 1000) - 3 * 3600,
-    domain: 'github.com/designer',
-    text: 'This is a complete redesign of Hacker News focused on typography, responsive tap targets, and keyboard navigation. Keeping the spirit of the orange bar while modernizing the reading experience.'
-  },
-  {
-    id: 2,
-    objectID: '2',
-    title: 'Llama 4: Open Foundation Models',
-    url: 'https://meta.com',
-    author: 'zuck',
-    points: 612,
-    num_comments: 210,
-    created_at_i: Math.floor(Date.now() / 1000) - 5 * 3600,
-    domain: 'meta.com'
-  },
-  {
-    id: 3,
-    objectID: '3',
-    title: 'The architecture of a modern fast web app',
-    url: 'https://fast.dev',
-    author: 'webperf',
-    points: 430,
-    num_comments: 105,
-    created_at_i: Math.floor(Date.now() / 1000) - 7 * 3600,
-    domain: 'fast.dev'
-  }
-];
-
-const FALLBACK_THREAD = {
-  id: 1,
-  title: 'Show HN: I redesigned Hacker News',
-  author: 'elite_ux',
-  points: 845,
-  num_comments: 342,
-  created_at_i: Math.floor(Date.now() / 1000) - 3 * 3600,
-  text: 'This is a complete redesign of Hacker News focused on typography, responsive tap targets, and keyboard navigation. Keeping the spirit of the orange bar while modernizing the reading experience.',
-  children: [
-    {
-      id: 2,
-      author: 'pg',
-      created_at_i: Math.floor(Date.now() / 1000) - 2 * 3600,
-      text: "<p>This is precisely the direction web design needs to move. We've spent the last 15 years layering abstractions and heavy DOM trees just to render text on a screen.</p>",
-      children: [
-        {
-          id: 3,
-          author: 'mobile_dev',
-          created_at_i: Math.floor(Date.now() / 1000) - 1 * 3600,
-          text: "<p>Exactly. The tap targets on the original HN are so small that it's practically a minigame just to collapse a thread on iOS.</p>",
-          children: []
-        }
-      ]
-    },
-    {
-      id: 4,
-      author: 'tech_lead',
-      created_at_i: Math.floor(Date.now() / 1000) - 3 * 3600,
-      text: '<p>Finally, click targets that I can actually hit on my phone without zooming in! 👏</p>',
-      children: []
-    },
-    {
-      id: 5,
-      author: 'dan_abramov',
-      created_at_i: Math.floor(Date.now() / 1000) - 4 * 3600,
-      text: '<p>Very clean implementation. Instant transitions make a world of difference.</p>',
-      children: []
-    }
-  ]
-};
-
-// Seed fallback into cache
-FALLBACK_STORIES.forEach(s => cache.set(+s.id, s));
-cache.set(1, FALLBACK_THREAD);
-
 // --- DOM Navigation & Selection Helpers ---
 const main = document.getElementById('app');
 const items = () => [...main.querySelectorAll('.focusable-item')].filter(el => el.offsetParent && !el.querySelector(':scope>.story-content.hidden'));
@@ -454,7 +371,7 @@ window.addEventListener('keydown', e => {
       break;
     }
     case 'r':
-      route();
+      route(true);
       break;
     case 'U': {
       const b = own(cur, '.upvote-btn') || (!cur && card('.upvote-btn'));
@@ -631,152 +548,42 @@ function stripHtml(html) {
     .trim();
 }
 
-// --- High-Performance Hacker News API Client (Algolia REST API) ---
-const ALGOLIA_API = 'https://hn.algolia.com/api/v1';
-
+// --- Shared Data Client ---
+const dataClient = HNData.createClient();
 let currentPage = 0;
 let currentStories = [];
 let isLoadingFeed = false;
+let viewVersion = 0;
+let commentRenderVersion = 0;
 
-async function fetchFeedStories(feedType, page = 0) {
-  const cacheKey = `feed_${feedType}_${page}`;
-  const cached = cache.get(cacheKey);
-  if (cached && (Date.now() - cached.timestamp < 120000)) {
-    return cached.data;
-  }
-
-  let url = '';
-  const hitsPerPage = 30;
-  switch (feedType) {
-    case 'new':
-      url = `${ALGOLIA_API}/search_by_date?tags=story&hitsPerPage=${hitsPerPage}&page=${page}`;
-      break;
-    case 'past':
-      url = `${ALGOLIA_API}/search?tags=story&numericFilters=points>100&hitsPerPage=${hitsPerPage}&page=${page}`;
-      break;
-    case 'ask':
-      url = `${ALGOLIA_API}/search?tags=ask_hn&hitsPerPage=${hitsPerPage}&page=${page}`;
-      break;
-    case 'show':
-      url = `${ALGOLIA_API}/search?tags=show_hn&hitsPerPage=${hitsPerPage}&page=${page}`;
-      break;
-    case 'comments':
-      url = `${ALGOLIA_API}/search_by_date?tags=comment&hitsPerPage=${hitsPerPage}&page=${page}`;
-      break;
-    case 'top':
-    default:
-      url = `${ALGOLIA_API}/search?tags=front_page&hitsPerPage=${hitsPerPage}&page=${page}`;
-      break;
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
-
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const stories = (data.hits || []).map(hit => {
-      const id = +(hit.objectID || hit.story_id || 0);
-      const isComment = hit._tags?.includes('comment') || Boolean(hit.comment_text);
-      let title = hit.title || hit.story_title || '';
-      if (!title && hit.comment_text) {
-        const snippet = stripHtml(hit.comment_text).slice(0, 100);
-        title = snippet ? `“${snippet}${snippet.length >= 100 ? '...' : ''}”` : `Comment by ${hit.author || 'anonymous'}`;
-      }
-      if (!title) title = 'Untitled';
-
-      return {
-        id,
-        objectID: String(id),
-        title,
-        url: hit.url || hit.story_url || '',
-        author: hit.author || 'anonymous',
-        points: hit.points || 0,
-        num_comments: hit.num_comments || 0,
-        created_at_i: hit.created_at_i || (hit.created_at ? Math.floor(new Date(hit.created_at).getTime() / 1000) : Math.floor(Date.now() / 1000)),
-        domain: extractDomain(hit.url || hit.story_url),
-        text: hit.story_text || hit.comment_text || '',
-        type: isComment ? 'comment' : 'story',
-        parent: hit.story_id || hit.parent_id
-      };
-    });
-
-    cache.set(cacheKey, { timestamp: Date.now(), data: stories });
-    stories.forEach(s => cache.set(+s.id, s));
-    return stories;
-  } catch (err) {
-    clearTimeout(timer);
-    console.warn(`Algolia feed fetch failed for ${feedType}:`, err);
-    if (cached) return cached.data;
-    return page === 0 ? FALLBACK_STORIES : [];
-  }
-}
-
-function normalizeAlgoliaComments(children) {
-  if (!children || !Array.isArray(children)) return [];
-  return children
-    .filter(c => c && (c.text || (c.children && c.children.length > 0)))
-    .map(c => ({
-      id: +c.id,
-      author: c.author || '[deleted]',
-      created_at_i: c.created_at_i || (c.created_at ? Math.floor(new Date(c.created_at).getTime() / 1000) : Math.floor(Date.now() / 1000)),
-      text: c.text || '',
-      children: normalizeAlgoliaComments(c.children)
-    }));
-}
-
-async function fetchItemThread(id) {
-  const numId = +id;
-  const cacheKey = `item_${numId}`;
-  const cached = cache.get(cacheKey);
-  if (cached && (Date.now() - cached.timestamp < 300000)) {
-    return cached.data;
-  }
-
-  if (numId === 1) return FALLBACK_THREAD;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
-
-  try {
-    const res = await fetch(`${ALGOLIA_API}/items/${numId}`, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    const normalized = {
-      id: numId,
-      objectID: String(numId),
-      title: data.title || (data.type === 'comment' ? `Comment by ${data.author || 'anonymous'}` : 'Untitled Discussion'),
-      url: data.url || '',
-      author: data.author || 'anonymous',
-      points: data.points || 0,
-      num_comments: countTotalComments(data.children || []),
-      created_at_i: data.created_at_i || (data.created_at ? Math.floor(new Date(data.created_at).getTime() / 1000) : Math.floor(Date.now() / 1000)),
-      domain: extractDomain(data.url),
-      text: data.text || '',
-      children: normalizeAlgoliaComments(data.children || [])
-    };
-    cache.set(cacheKey, { timestamp: Date.now(), data: normalized });
-    cache.set(numId, normalized);
-    return normalized;
-  } catch (err) {
-    clearTimeout(timer);
-    console.warn(`Algolia thread fetch failed for ${id}:`, err);
-    if (cached) return cached.data;
-    const existing = cache.get(numId);
-    if (existing) return { ...existing, children: [] };
-    return FALLBACK_THREAD;
-  }
+function rememberStory(story) {
+  // Feed summaries must not replace an already loaded discussion.
+  const existing = cache.get(+story.id);
+  cache.delete(+story.id);
+  cache.set(+story.id, existing?.children && !story.children ? { ...existing, ...story, children: existing.children } : story);
+  if (cache.size > 600) cache.delete(cache.keys().next().value);
 }
 
 function prefetchThread(id) {
-  const numId = +id;
-  if (!numId || numId === 1) return;
-  const cached = cache.get(`item_${numId}`);
-  if (cached && (Date.now() - cached.timestamp < 300000)) return;
-  fetchItemThread(numId).catch(() => {});
+  dataClient.prefetchThread(id);
+}
+
+function showFetchNotice(message, retry = true, parent = main) {
+  parent.querySelector('[data-fetch-notice]')?.remove();
+  const notice = document.createElement('div');
+  notice.dataset.fetchNotice = '';
+  notice.className = 'py-4 text-sm text-gray-500';
+  notice.setAttribute('role', 'status');
+  notice.append(document.createTextNode(message + ' '));
+  if (retry) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'text-hn hover:underline font-semibold';
+    button.textContent = 'Retry';
+    button.addEventListener('click', () => route(true));
+    notice.append(button);
+  }
+  parent.append(notice);
 }
 
 // --- View Rendering (Fulfills DOM Contract) ---
@@ -804,13 +611,16 @@ function renderFeed(stories, append = false) {
 
   const startIndex = append ? container.querySelectorAll('article').length : 0;
   const fragment = document.createDocumentFragment();
+  const upSet = ups();
+  const savedIds = new Set(savedList().map(story => +story.id));
+  const hiddenIds = hiddenSet();
 
   stories.forEach((story, idx) => {
-    cache.set(+story.id, story);
+    rememberStory(story);
     const rank = startIndex + idx + 1;
-    const isUpvoted = ups().has(+story.id);
-    const isSaved = savedList().some(s => +s.id === +story.id);
-    const isHidden = hiddenSet().has(+story.id);
+    const isUpvoted = upSet.has(+story.id);
+    const isSaved = savedIds.has(+story.id);
+    const isHidden = hiddenIds.has(+story.id);
     const domain = story.domain || extractDomain(story.url);
     const timeAgo = formatTimeAgo(story.created_at_i);
     const hasUrl = Boolean(story.url);
@@ -893,7 +703,8 @@ function renderFeed(stories, append = false) {
 }
 
 function renderThread(story) {
-  cache.set(+story.id, story);
+  commentRenderVersion++;
+  rememberStory(story);
   const isUpvoted = ups().has(+story.id);
   const isSaved = savedList().some(s => +s.id === +story.id);
   const domain = story.domain || extractDomain(story.url);
@@ -957,21 +768,57 @@ function renderThread(story) {
     } else if (allComments.length === 0) {
       treeContainer.innerHTML = '<div class="py-12 text-center text-gray-500">No comments yet.</div>';
     } else {
-      treeContainer.innerHTML = renderCommentNodes(allComments, true, null);
+      renderComments(treeContainer, allComments);
     }
   }
 }
 
 function countTotalComments(children) {
   let count = 0;
-  for (const c of children) {
+  const stack = [...children];
+  while (stack.length) {
+    const c = stack.pop();
     count++;
-    if (c.children && c.children.length > 0) count += countTotalComments(c.children);
+    if (c.children) for (const child of c.children) stack.push(child);
   }
   return count;
 }
 
-function renderCommentNodes(comments, isRoot = false, parentId = null, upSet = null) {
+// Keep the first comments visible while large discussions render between frames.
+function renderComments(container, comments) {
+  const version = ++commentRenderVersion;
+  const upSet = ups();
+  const stack = [];
+  container.innerHTML = '';
+  function enqueue(nodes, parent, parentId = null, isRoot = false) {
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      stack.push({ comment: nodes[i], parent, parentId, isRoot, index: i });
+    }
+  }
+  enqueue(comments, container, null, true);
+  function batch() {
+    if (version !== commentRenderVersion) return;
+    const start = performance.now();
+    let rendered = 0;
+    while (stack.length && rendered < 24 && (rendered === 0 || performance.now() - start < 8)) {
+      const { comment, parent, parentId, isRoot, index } = stack.pop();
+      const template = document.createElement('template');
+      template.innerHTML = renderCommentNodes([comment], isRoot, parentId, upSet, false);
+      const node = template.content.firstElementChild;
+      if (isRoot && index > 0) node.classList.add('mt-6', 'pt-4', 'border-t', 'border-gray-200', 'dark:border-gray-800/60');
+      parent.append(node);
+      if (comment.children?.length) enqueue(comment.children, node.querySelector('.comment-body'), comment.id);
+      rendered++;
+    }
+    if (stack.length) {
+      // A timer inside rAF yields a paint before doing the next batch.
+      requestAnimationFrame(() => setTimeout(batch, 0));
+    }
+  }
+  batch();
+}
+
+function renderCommentNodes(comments, isRoot = false, parentId = null, upSet = null, includeChildren = true) {
   if (!comments || comments.length === 0) return '';
   upSet ??= ups();
 
@@ -988,7 +835,7 @@ function renderCommentNodes(comments, isRoot = false, parentId = null, upSet = n
       itemClasses += ' mt-3 pt-3';
     }
 
-    const childHtml = hasChildren ? renderCommentNodes(comment.children, false, comment.id, upSet) : '';
+    const childHtml = hasChildren && includeChildren ? renderCommentNodes(comment.children, false, comment.id, upSet) : '';
 
     return `
       <div class="${itemClasses}" id="c${comment.id}" data-id="${comment.id}" ${isRoot ? 'data-root' : ''}>
@@ -1004,7 +851,7 @@ function renderCommentNodes(comments, isRoot = false, parentId = null, upSet = n
             <span class="text-xs text-gray-400 dark:text-gray-500 mx-1">|</span>
             <button type="button" class="parent-btn text-xs text-gray-500 hover:text-hn hover:underline transition-colors" data-parent="${parentId}" aria-label="Jump to parent comment">parent</button>
           ` : ''}
-          <button type="button" class="toggle-indicator text-xs text-gray-400 font-mono ml-auto sm:ml-2" aria-expanded="true" aria-label="Collapse comment">[-]</span>
+          <button type="button" class="toggle-indicator text-xs text-gray-400 font-mono ml-auto sm:ml-2" aria-expanded="true" aria-label="Collapse comment">[-]</button>
         </div>
         
         <div class="comment-body thread-line pl-4 sm:pl-6 ml-[13px] mt-1 space-y-4">
@@ -1022,7 +869,7 @@ function renderCommentNodes(comments, isRoot = false, parentId = null, upSet = n
 function setDensity(level) {
   if (level !== 'compact' && level !== 'comfortable') level = 'comfortable';
   document.body.setAttribute('data-density', level);
-  localStorage.setItem('hn_density', level);
+  try { localStorage.setItem('hn_density', level); } catch {}
 
   document.querySelectorAll('.density-btn').forEach(btn => {
     btn.classList.remove('bg-white', 'text-black', 'shadow-sm');
@@ -1067,20 +914,41 @@ function updateNavStyles(activeTab) {
   }
 }
 
-async function navigateToFeed(feedName = 'top', page = 0) {
+function scheduleFeedPrefetch(stories, feed, page, version) {
+  const run = () => {
+    if (version !== viewVersion || document.hidden) return;
+    if (stories.length === 30) dataClient.prefetchFeed(feed, page + 1);
+    const candidate = stories.find(story => story.num_comments > 0 && story.num_comments <= 150);
+    if (candidate) prefetchThread(candidate.id);
+  };
+  if (window.requestIdleCallback) window.requestIdleCallback(run, { timeout: 1500 });
+  else setTimeout(run, 150);
+}
+
+function resetMoreButton() {
+  const button = document.getElementById('btn-more');
+  if (button) {
+    button.disabled = false;
+    button.innerHTML = '<span>More...</span>';
+  }
+}
+
+async function navigateToFeed(feedName = 'top', page = 0, force = false) {
+  const version = ++viewVersion;
+  commentRenderVersion++;
   view = feedName;
   currentPage = page;
+  currentStories = [];
+  isLoadingFeed = false;
+  resetMoreButton();
+  main.querySelectorAll('[data-fetch-notice]').forEach(el => el.remove());
 
   const feedView = document.getElementById('view-feed');
-  const threadView = document.getElementById('view-thread');
-  const floatingBack = document.getElementById('floating-back');
-
   feedView?.classList.remove('hidden');
-  threadView?.classList.add('hidden');
-  floatingBack?.classList.add('hidden');
-
+  document.getElementById('view-thread')?.classList.add('hidden');
+  document.getElementById('floating-back')?.classList.add('hidden');
   updateNavStyles(feedName);
-  document.title = `${feedName === 'top' ? 'Hacker News' : feedName.charAt(0).toUpperCase() + feedName.slice(1) + ' | Hacker News'}`;
+  document.title = feedName === 'top' ? 'Hacker News' : feedName.charAt(0).toUpperCase() + feedName.slice(1) + ' | Hacker News';
   window.scrollTo({ top: 0, behavior: RM() ? 'auto' : 'smooth' });
 
   if (feedName === 'saved') {
@@ -1089,118 +957,136 @@ async function navigateToFeed(feedName = 'top', page = 0) {
     return;
   }
 
-  // Skeleton
+  const cached = dataClient.peekFeed(feedName, page);
   const container = document.getElementById('feed-items');
-  if (container) {
-    container.innerHTML = Array.from({ length: 6 }).map(() => `
-      <div class="focusable-item flex items-start gap-2 py-3 animate-pulse opacity-70">
+  if (cached) {
+    currentStories = [...cached];
+    renderFeed(currentStories, false);
+  } else if (container) {
+    container.innerHTML = Array.from({ length: 6 }, () => `
+      <div class="flex items-start gap-2 py-3 animate-pulse opacity-70">
         <div class="w-5 h-4 bg-gray-200 dark:bg-gray-800 rounded mt-0.5"></div>
-        <div class="w-4 h-4 bg-gray-200 dark:bg-gray-800 rounded mt-0.5"></div>
         <div class="flex-1 space-y-2">
-          <div class="h-5 bg-gray-200 dark:bg-gray-800 rounded w-4/5 sm:w-3/5"></div>
+          <div class="h-5 bg-gray-200 dark:bg-gray-800 rounded w-4/5"></div>
           <div class="h-3.5 bg-gray-200 dark:bg-gray-800 rounded w-2/5"></div>
         </div>
-      </div>
-    `).join('');
+      </div>`).join('');
   }
 
   isLoadingFeed = true;
+  container?.setAttribute('aria-busy', 'true');
   try {
-    currentStories = await fetchFeedStories(feedName, page);
-    renderFeed(currentStories, false);
+    const stories = await dataClient.feed(feedName, page, { force });
+    if (version !== viewVersion) return;
+    currentStories = [...stories];
+    if (stories !== cached) renderFeed(stories, false);
+    if (stories.length < 30) document.getElementById('more-container')?.classList.add('hidden');
+    scheduleFeedPrefetch(stories, feedName, page, version);
   } catch {
-    renderFeed(FALLBACK_STORIES, false);
+    if (version !== viewVersion) return;
+    if (!cached && container) container.innerHTML = '';
+    showFetchNotice(cached ? 'Showing saved stories. Could not refresh.' : 'Could not load stories. Check your connection.', true, feedView);
+    if (!cached) document.getElementById('more-container')?.classList.add('hidden');
   } finally {
-    isLoadingFeed = false;
+    if (version === viewVersion) {
+      isLoadingFeed = false;
+      container?.setAttribute('aria-busy', 'false');
+    }
   }
 }
 
 async function loadMoreStories() {
-  if (isLoadingFeed || view === 'saved') return;
+  if (isLoadingFeed || view === 'saved' || view === 'item') return;
+  const version = viewVersion;
+  const feed = view;
+  const nextPage = currentPage + 1;
   isLoadingFeed = true;
   const moreBtn = document.getElementById('btn-more');
-  if (moreBtn) moreBtn.innerHTML = '<span>Loading...</span>';
-
-  currentPage += 1;
-  try {
-    const next = await fetchFeedStories(view, currentPage);
-    currentStories.push(...next);
-    renderFeed(next, true);
-  } catch {}
-  finally {
-    isLoadingFeed = false;
-    if (moreBtn) moreBtn.innerHTML = '<span>More...</span>';
+  if (moreBtn) {
+    moreBtn.disabled = true;
+    moreBtn.innerHTML = '<span>Loading...</span>';
   }
-}
-
-async function showThreadView(id) {
-  view = 'item';
-  const feedView = document.getElementById('view-feed');
-  const threadView = document.getElementById('view-thread');
-  const floatingBack = document.getElementById('floating-back');
-
-  feedView?.classList.add('hidden');
-  threadView?.classList.remove('hidden');
-  floatingBack?.classList.remove('hidden');
-
-  window.scrollTo({ top: 0, behavior: RM() ? 'auto' : 'smooth' });
-
-  // If story summary or full item is in cache, render immediately!
-  const cachedStory = cache.get(+id);
-  if (cachedStory) {
-    renderThread(cachedStory);
-    if (cachedStory.title) document.title = `${cachedStory.title} | Hacker News`;
-  } else {
-    // Skeleton
-    const storyHeader = document.getElementById('thread-story-header');
-    if (storyHeader) {
-      storyHeader.innerHTML = `
-        <div class="animate-pulse space-y-4">
-          <div class="h-7 bg-gray-200 dark:bg-gray-800 rounded w-3/4"></div>
-          <div class="h-4 bg-gray-200 dark:bg-gray-800 rounded w-1/3"></div>
-        </div>
-      `;
+  try {
+    const next = await dataClient.feed(feed, nextPage);
+    if (version !== viewVersion) return;
+    const ids = new Set(currentStories.map(story => story.id));
+    const unique = next.filter(story => !ids.has(story.id) && ids.add(story.id));
+    currentStories.push(...unique);
+    currentPage = nextPage;
+    renderFeed(unique, true);
+    document.getElementById('view-feed')?.querySelector('[data-fetch-notice]')?.remove();
+    if (next.length < 30) document.getElementById('more-container')?.classList.add('hidden');
+    scheduleFeedPrefetch(next, feed, nextPage, version);
+  } catch {
+    if (version !== viewVersion) return;
+    // Leave the cursor unchanged so the same page can be retried.
+    showFetchNotice('Could not load more stories. Try More again.', false, document.getElementById('view-feed'));
+  } finally {
+    if (version === viewVersion) {
+      isLoadingFeed = false;
+      resetMoreButton();
     }
   }
+}
 
+async function showThreadView(id, force = false) {
+  const version = ++viewVersion;
+  commentRenderVersion++;
+  view = 'item';
+  isLoadingFeed = false;
+  main.querySelectorAll('[data-fetch-notice]').forEach(el => el.remove());
+  document.getElementById('view-feed')?.classList.add('hidden');
+  document.getElementById('view-thread')?.classList.remove('hidden');
+  document.getElementById('floating-back')?.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: RM() ? 'auto' : 'smooth' });
+
+  const fullCached = dataClient.peekThread(id);
+  const summary = fullCached || cache.get(+id) || savedList().find(story => +story.id === +id);
+  const storyHeader = document.getElementById('thread-story-header');
   const treeContainer = document.getElementById('comment-tree');
-  if (treeContainer && (!cachedStory || !cachedStory.children || cachedStory.children.length === 0)) {
-    treeContainer.innerHTML = `
-      <div class="space-y-6 animate-pulse opacity-75">
-        <div class="h-16 bg-gray-200 dark:bg-gray-800 rounded"></div>
-        <div class="h-20 bg-gray-200 dark:bg-gray-800 rounded ml-4"></div>
-      </div>
-    `;
+  document.title = 'Discussion | Hacker News';
+  if (summary) {
+    renderThread(summary);
+    document.title = `${summary.title} | Hacker News`;
+  } else {
+    if (storyHeader) {
+      storyHeader.dataset.id = String(id);
+      storyHeader.innerHTML = '<div class="animate-pulse h-7 bg-gray-200 dark:bg-gray-800 rounded w-3/4"></div>';
+    }
+    if (treeContainer) treeContainer.innerHTML = '<div class="animate-pulse h-20 bg-gray-200 dark:bg-gray-800 rounded" role="status" aria-label="Loading comments"></div>';
   }
 
-  // If already fully cached with comments, revalidate in background without blocking
-  if (cachedStory && cachedStory.children && cachedStory.children.length > 0) {
-    fetchItemThread(id).then(fresh => {
-      if (fresh) renderThread(fresh);
-    }).catch(() => {});
-    return;
-  }
-
+  treeContainer?.setAttribute('aria-busy', 'true');
   try {
-    const fullItem = await fetchItemThread(id);
-    renderThread(fullItem);
+    const fullItem = await dataClient.thread(id, { force });
+    if (version !== viewVersion) return;
+    if (fullItem !== fullCached) renderThread(fullItem);
     document.title = `${fullItem.title} | Hacker News`;
   } catch {
-    renderThread(FALLBACK_THREAD);
+    if (version !== viewVersion) return;
+    if (!fullCached && !summary?.children && treeContainer) {
+      treeContainer.innerHTML = '';
+      const localComments = store.get('local_comments_' + id, []);
+      if (localComments.length) renderComments(treeContainer, localComments);
+    }
+    if (!summary && storyHeader) storyHeader.textContent = 'Discussion unavailable';
+    showFetchNotice(fullCached ? 'Showing saved comments. Could not refresh.' : 'Could not load comments. Check your connection.', true, document.getElementById('view-thread'));
+  } finally {
+    if (version === viewVersion) treeContainer?.setAttribute('aria-busy', 'false');
   }
 }
 
-// Speculative prefetch on hover or touch
-document.addEventListener('pointerover', e => {
-  const link = e.target.closest('a[href*="#/item/"]');
-  if (link) {
-    const href = link.getAttribute('href') || '';
-    const m = href.match(/#\/item\/(\d+)/);
-    if (m && m[1]) prefetchThread(m[1]);
-  }
-}, { passive: true });
+// Start the same shared request for pointer, touch, and keyboard intent.
+function prefetchFromEvent(event) {
+  const link = event.target.closest('a[href^="#/item/"]');
+  const match = link?.getAttribute('href').match(/^#\/item\/(\d+)$/);
+  if (match) prefetchThread(match[1]);
+}
+document.addEventListener('pointerover', prefetchFromEvent, { passive: true });
+document.addEventListener('pointerdown', prefetchFromEvent, { passive: true });
+document.addEventListener('focusin', prefetchFromEvent);
 
-function route() {
+function route(force = false) {
   routed++;
   lastHidden = null;
   current()?.classList.remove('vim-focused');
@@ -1210,13 +1096,13 @@ function route() {
   const hash = location.hash || '#/top';
   if (hash.startsWith('#/item/')) {
     const id = hash.slice(7);
-    showThreadView(id);
+    showThreadView(id, force);
     return;
   }
   if (hash.startsWith('#/item?')) {
     const params = new URLSearchParams(hash.split('?')[1]);
     const id = params.get('id');
-    showThreadView(id);
+    showThreadView(id, force);
     return;
   }
 
@@ -1232,7 +1118,7 @@ function route() {
   };
 
   const feed = feedMap[hash] || 'top';
-  navigateToFeed(feed, 0);
+  navigateToFeed(feed, 0, force);
 }
 
 // --- Comment Submission in Thread ---
@@ -1261,8 +1147,8 @@ function submitComment() {
   store.set(localKey, existing);
 
   textarea.value = '';
-  const currentStory = cache.get(+storyId) || FALLBACK_THREAD;
-  renderThread(currentStory);
+  const currentStory = dataClient.peekThread(storyId) || cache.get(+storyId);
+  if (currentStory) renderThread(currentStory);
 }
 
 // --- Account / Login Dialog Helpers ---
@@ -1299,7 +1185,8 @@ window.HNApp = {
 
 // --- Initialization ---
 window.addEventListener('DOMContentLoaded', () => {
-  const storedDensity = localStorage.getItem('hn_density') || 'comfortable';
+  let storedDensity = 'comfortable';
+  try { storedDensity = localStorage.getItem('hn_density') || storedDensity; } catch {}
   setDensity(storedDensity);
 
   window.addEventListener('hashchange', () => route());

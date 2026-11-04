@@ -3,12 +3,14 @@
   "version": "1.0.0",
   "description": "Production-ready, accessible, high-performance Hacker News client",
   "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node --test tests/browser.cjs",
     "build:css": "tailwindcss -i input.css -o style.css --minify",
     "watch:css": "tailwindcss -i input.css -o style.css --watch",
     "start": "npx serve ."
   },
   "devDependencies": {
+    "playwright": "^1.64.1",
     "tailwindcss": "^3.4.19"
   }
 }
-
