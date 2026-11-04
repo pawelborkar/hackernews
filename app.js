@@ -164,7 +164,27 @@ function focusItem(el) {
   if (!el) return;
   current()?.classList.remove('vim-focused');
   el.classList.add('vim-focused');
-  el.scrollIntoView({ behavior: RM() ? 'auto' : 'smooth', block: 'center' });
+
+  const header = document.querySelector('header');
+  const headerHeight = header ? header.offsetHeight : 52;
+  const topMargin = headerHeight + 12;
+  const rect = el.getBoundingClientRect();
+  const winHeight = window.innerHeight;
+
+  // If item is already completely visible in viewport, do not scroll down or reposition
+  const isFullyVisible = rect.top >= topMargin && rect.bottom <= (winHeight - 16);
+  // If top is already positioned near topMargin, avoid micro-adjustments
+  const isAlreadyAtTop = rect.top >= topMargin && rect.top <= (topMargin + 32);
+
+  if (!isFullyVisible && !isAlreadyAtTop) {
+    // Make the comment/item top visible right below the sticky header (avoid centering)
+    const targetY = Math.max(0, window.scrollY + rect.top - topMargin);
+    window.scrollTo({
+      top: targetY,
+      behavior: RM() ? 'auto' : 'smooth'
+    });
+  }
+
   if (el.dataset.id && el.dataset.rank) {
     prefetchThread(el.dataset.id);
   }
@@ -839,7 +859,7 @@ function renderFeed(stories, append = false) {
               </button>
               <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
               <a href="#/item/${story.id}" class="hover:underline font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1" aria-label="${story.num_comments} comments on ${esc(story.title)}">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
                 ${story.num_comments} comments
               </a>
             </div>
@@ -910,7 +930,7 @@ function renderThread(story) {
             <span>${isSaved ? 'saved' : 'save'}</span>
           </button>
           <span id="thread-comment-count" class="flex items-center gap-1.5">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
             <span>${story.num_comments !== undefined ? story.num_comments : countTotalComments(story.children || [])} comments</span>
           </span>
         </div>
