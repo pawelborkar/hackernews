@@ -1,0 +1,13 @@
+{
+  "name": "hackernews-redesign",
+  "version": "1.0.0",
+  "description": "Production-ready, accessible, high-performance Hacker News client",
+  "scripts": {
+    "build:css": "tailwindcss -i input.css -o style.css --minify",
+    "watch:css": "tailwindcss -i input.css -o style.css --watch",
+    "start": "npx serve ."
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.19"
+  }
+}

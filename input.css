@@ -1,0 +1,213 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Smooth scrolling */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 4px;
+}
+@media (prefers-color-scheme: dark) {
+  ::-webkit-scrollbar-thumb {
+    background: #4b5563;
+  }
+}
+
+/* Visited links */
+.story-link:visited {
+  color: #6b7280;
+}
+@media (prefers-color-scheme: dark) {
+  .story-link:visited {
+    color: #9ca3af;
+  }
+}
+
+/* Thread Guidelines */
+.thread-line {
+  position: relative;
+}
+.thread-line::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background-color: #e5e7eb;
+  transition: background-color 0.2s;
+}
+@media (prefers-color-scheme: dark) {
+  .thread-line::before {
+    background-color: #374151;
+  }
+}
+.thread-line:hover::before {
+  background-color: #ff6600;
+}
+
+/* SVG Upvote animation & state */
+.upvote-icon polygon {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  transition: all 0.15s ease-in-out;
+}
+.upvoted .upvote-icon polygon {
+  fill: currentColor;
+}
+.upvote-btn:active svg {
+  transform: scale(1.3);
+}
+.upvote-btn svg {
+  transition: transform 0.1s ease-in-out;
+}
+
+/* SVG Save animation & state */
+.save-icon path {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 2;
+  transition: all 0.15s ease-in-out;
+}
+.saved .save-icon path {
+  fill: currentColor;
+}
+.save-btn:active svg {
+  transform: scale(1.3);
+}
+.save-btn svg {
+  transition: transform 0.1s ease-in-out;
+}
+
+/* Hide classes */
+.collapsed-content {
+  display: none !important;
+}
+
+/* Vim Focus Ring */
+.vim-focused {
+  outline: 2px solid #ff6600;
+  outline-offset: 4px;
+  border-radius: 4px;
+  background-color: rgba(255, 102, 0, 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  .vim-focused {
+    background-color: rgba(255, 102, 0, 0.1);
+  }
+}
+
+/* Highlight Flash for Parent Tracking */
+@keyframes flashBackground {
+  0% {
+    background-color: rgba(255, 102, 0, 0.3);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.highlight-flash {
+  animation: flashBackground 1.5s ease-out;
+  border-radius: 4px;
+}
+
+/* --- Density Layout Controls --- */
+body[data-density="compact"] .focusable-item {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+}
+body[data-density="compact"] .story-content {
+  gap: 0.25rem;
+}
+body[data-density="compact"] .comment-body {
+  margin-top: 0.15rem;
+}
+
+body[data-density="comfortable"] .focusable-item {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+body[data-density="comfortable"] .story-content {
+  gap: 0.5rem;
+}
+body[data-density="comfortable"] .comment-body {
+  margin-top: 0.25rem;
+}
+
+/* Visually Hidden Utility for A11y */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link:focus {
+  position: fixed !important;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  background: #ff6600;
+  color: #000;
+  font-weight: 700;
+  border-radius: 0.25rem;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  outline: 2px solid #000;
+}
+
+/* Comment text formatting */
+.comment-text pre {
+  background-color: rgba(0, 0, 0, 0.05);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.25rem;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  margin: 0.5rem 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+@media (prefers-color-scheme: dark) {
+  .comment-text pre {
+    background-color: rgba(255, 255, 255, 0.08);
+  }
+}
+.comment-text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9em;
+}
+.comment-text p:not(:last-child) {
+  margin-bottom: 0.75rem;
+}
+.comment-text a {
+  color: #ff6600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.comment-text a:hover {
+  color: #e65c00;
+}
+.comment-text blockquote {
+  border-left: 2px solid #ff6600;
+  padding-left: 0.75rem;
+  margin: 0.5rem 0;
+  opacity: 0.85;
+}
