@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Hacker News Redesign</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Tailwind Configuration -->
+    <script>
+        tailwind.config = {
+            darkMode: 'media', // Automatically uses system preference
+            theme: {
+                extend: {
+                    colors: {
+                        hn: '#ff6600',
+                        hnbg: '#f6f6ef',
+                        darkbg: '#121212',
+                        darksurface: '#1c1c1c'
+                    },
+                    fontFamily: {
+                        // Zero-payload system font stack
+                        sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Custom CSS for specific interactions & scrollbars -->
+    <style>
+        /* Smooth scrolling */
+        html { scroll-behavior: smooth; }
+        
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+        @media (prefers-color-scheme: dark) { ::-webkit-scrollbar-thumb { background: #4b5563; } }
+
+        /* Visited links */
+        .story-link:visited { color: #6b7280; }
+        @media (prefers-color-scheme: dark) { .story-link:visited { color: #9ca3af; } }
+
+        /* Thread Guidelines */
+        .thread-line { position: relative; }
+        .thread-line::before {
+            content: '';
+            position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
+            background-color: #e5e7eb; transition: background-color 0.2s;
+        }
+        @media (prefers-color-scheme: dark) { .thread-line::before { background-color: #374151; } }
+        .thread-line:hover::before { background-color: #ff6600; }
+        
+        /* SVG Upvote animation & state */
+        .upvote-icon polygon {
+            fill: transparent;
+            stroke: currentColor;
+            stroke-width: 2.5;
+            transition: all 0.15s ease-in-out;
+        }
+        .upvoted .upvote-icon polygon {
+            fill: currentColor;
+        }
+        .upvote-btn:active svg { transform: scale(1.3); }
+        .upvote-btn svg { transition: transform 0.1s ease-in-out; }
+        
+        /* SVG Save animation & state */
+        .save-icon path {
+            fill: transparent;
+            stroke: currentColor;
+            stroke-width: 2;
+            transition: all 0.15s ease-in-out;
+        }
+        .saved .save-icon path {
+            fill: currentColor;
+        }
+        .save-btn:active svg { transform: scale(1.3); }
+        .save-btn svg { transition: transform 0.1s ease-in-out; }
+
+        /* Hide classes */
+        .collapsed-content { display: none !important; }
+
+        /* Vim Focus Ring */
+        .vim-focused {
+            outline: 2px solid #ff6600;
+            outline-offset: 4px;
+            border-radius: 4px;
+            background-color: rgba(255, 102, 0, 0.05);
+        }
+        @media (prefers-color-scheme: dark) {
+            .vim-focused { background-color: rgba(255, 102, 0, 0.1); }
+        }
+
+        /* Highlight Flash for Parent Tracking */
+        @keyframes flashBackground {
+            0% { background-color: rgba(255, 102, 0, 0.3); }
+            100% { background-color: transparent; }
+        }
+        .highlight-flash {
+            animation: flashBackground 1.5s ease-out;
+            border-radius: 4px;
+        }
+
+        /* --- Density Layout Controls --- */
+        body[data-density="compact"] .focusable-item { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+        body[data-density="compact"] .story-content { gap: 0.25rem; }
+        body[data-density="compact"] .comment-body { margin-top: 0.15rem; }
+        
+        body[data-density="comfortable"] .focusable-item { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+        body[data-density="comfortable"] .story-content { gap: 0.5rem; }
+        body[data-density="comfortable"] .comment-body { margin-top: 0.25rem; }
+    </style>
+</head>
+<body data-density="comfortable" class="bg-hnbg dark:bg-darkbg text-gray-900 dark:text-gray-200 antialiased font-sans min-h-screen flex flex-col selection:bg-hn/30">
+
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-50 bg-hn text-black shadow-md">
+        <div class="max-w-5xl mx-auto px-4 py-2 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <button onclick="switchView('feed')" class="flex items-center justify-center w-6 h-6 border-2 border-black font-bold text-black hover:bg-black hover:text-hn transition-colors flex-shrink-0" aria-label="Hacker News Home">Y</button>
+                <nav class="hidden md:flex items-center gap-4 text-sm font-semibold text-black/80">
+                    <a href="#" class="hover:text-white transition-colors text-black">Hacker News</a>
+                    <a href="#" class="hover:text-white transition-colors">new</a>
+                    <a href="#" class="hover:text-white transition-colors">past</a>
+                    <a href="#" class="hover:text-white transition-colors">comments</a>
+                    <a href="#" class="hover:text-white transition-colors">ask</a>
+                    <a href="#" class="hover:text-white transition-colors">show</a>
+                </nav>
+                <span class="md:hidden font-bold cursor-pointer" onclick="switchView('feed')">Hacker News</span>
+            </div>
+            
+            <div class="flex items-center gap-4">
+                
+                <!-- Saved Tab -->
+                <a href="#" class="hidden md:flex items-center gap-1 text-sm font-semibold text-black/80 hover:text-white transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path></svg>
+                    saved
+                </a>
+
+                <!-- Density Controls -->
+                <div class="hidden md:flex items-center bg-black/10 rounded-full p-0.5 text-xs font-semibold" aria-label="Layout Density">
+                    <button onclick="setDensity('compact')" id="btn-compact" class="density-btn p-1.5 rounded-full text-black/70 hover:text-black transition-all" title="Compact Layout">
+                        <!-- 4 tightly packed lines icon -->
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg>
+                    </button>
+                    <button onclick="setDensity('comfortable')" id="btn-comfortable" class="density-btn p-1.5 rounded-full bg-white text-black shadow-sm transition-all" title="Comfortable Layout">
+                        <!-- 3 comfortably spaced lines icon -->
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M4 12h16M4 17h16"></path></svg>
+                    </button>
+                </div>
+
+                <div class="text-sm font-semibold text-black/80 flex items-center gap-3">
+                    <span class="hidden lg:inline-block text-xs bg-black/10 px-2 py-0.5 rounded text-black/70">Press 'j' / 'k' to navigate</span>
+                    <a href="#" class="hover:text-white transition-colors ml-2">login</a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow w-full max-w-5xl mx-auto p-2 sm:p-4 pb-20">
+        
+        <!-- ========================================== -->
+        <!-- VIEW: FEED (DISCOVERY)                     -->
+        <!-- ========================================== -->
+        <div id="view-feed" class="flex flex-col gap-1">
+            
+            <!-- Story Item 1 -->
+            <article class="focusable-item flex items-start gap-2 py-2 group transition-all duration-200">
+                <div class="story-content flex items-start gap-2 w-full">
+                    <div class="text-gray-500 dark:text-gray-400 font-medium min-w-[1.5rem] text-right mt-0.5">1.</div>
+                    <button class="upvote-btn p-1.5 -ml-1 text-gray-400 hover:text-hn cursor-pointer" aria-label="Upvote">
+                        <svg width="14" height="14" viewBox="0 0 24 24" class="upvote-icon"><polygon points="12,3 22,20 2,20" stroke-linejoin="round"/></svg>
+                    </button>
+                    <div class="flex-1 min-w-0 flex flex-col justify-between">
+                        <div class="flex justify-between items-start gap-3 w-full">
+                            <div>
+                                <h2 class="text-lg font-semibold leading-snug inline">
+                                    <a href="#" onclick="switchView('thread')" class="story-link text-gray-900 dark:text-gray-100 hover:underline decoration-gray-300 dark:decoration-gray-600 underline-offset-2">Show HN: I redesigned Hacker News</a>
+                                </h2>
+                                <a href="#" class="inline-block ml-1 text-sm text-gray-500 dark:text-gray-400 hover:underline truncate align-bottom">(github.com/designer)</a>
+                            </div>
+                            <button onclick="hideStory(this); return false;" class="flex-shrink-0 text-gray-500 bg-gray-100 hover:bg-gray-200 hover:text-gray-900 border border-gray-200 dark:bg-gray-800/50 dark:hover:bg-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:text-gray-100 transition-colors text-xs font-medium px-2.5 py-1 rounded shadow-sm mt-0.5" aria-label="Hide Story" title="Hide Story">
+                                hide
+                            </button>
+                        </div>
+                        <div class="flex justify-between items-center w-full mt-1 sm:mt-0.5">
+                            <div class="text-sm text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 gap-y-1 items-center">
+                                <span class="font-medium text-hn dark:text-hn">845 points</span>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <a href="#" class="hover:underline">3 hours ago</a>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <button class="save-btn hover:underline flex items-center gap-1 transition-colors">
+                                    <svg class="w-3 h-3 save-icon" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path></svg>
+                                    save
+                                </button>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <a href="#" onclick="switchView('thread')" class="hover:underline font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1">
+                                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zM9 9h2v2H9V9z" clip-rule="evenodd"></path></svg>
+                                    342 comments
+                                </a>
+                            </div>
+                            <span class="text-gray-500 dark:text-gray-400 text-sm flex-shrink-0 ml-2">by <a href="#" class="hover:underline font-medium text-gray-700 dark:text-gray-300">elite_ux</a></span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- Story Item 2 -->
+            <article class="focusable-item flex items-start gap-2 py-2 group transition-all duration-200">
+                <div class="story-content flex items-start gap-2 w-full">
+                    <div class="text-gray-500 dark:text-gray-400 font-medium min-w-[1.5rem] text-right mt-0.5">2.</div>
+                    <button class="upvote-btn p-1.5 -ml-1 text-gray-400 hover:text-hn cursor-pointer" aria-label="Upvote">
+                        <svg width="14" height="14" viewBox="0 0 24 24" class="upvote-icon"><polygon points="12,3 22,20 2,20" stroke-linejoin="round"/></svg>
+                    </button>
+                    <div class="flex-1 min-w-0 flex flex-col justify-between">
+                        <div class="flex justify-between items-start gap-3 w-full">
+                            <div>
+                                <h2 class="text-lg font-semibold leading-snug inline">
+                                    <a href="#" class="story-link text-gray-900 dark:text-gray-100 hover:underline decoration-gray-300 dark:decoration-gray-600 underline-offset-2">Llama 4: Open Foundation Models</a>
+                                </h2>
+                                <a href="#" class="inline-block ml-1 text-sm text-gray-500 dark:text-gray-400 hover:underline truncate align-bottom">(meta.com)</a>
+                            </div>
+                            <button onclick="hideStory(this); return false;" class="flex-shrink-0 text-gray-500 bg-gray-100 hover:bg-gray-200 hover:text-gray-900 border border-gray-200 dark:bg-gray-800/50 dark:hover:bg-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:text-gray-100 transition-colors text-xs font-medium px-2.5 py-1 rounded shadow-sm mt-0.5" aria-label="Hide Story" title="Hide Story">
+                                hide
+                            </button>
+                        </div>
+                        <div class="flex justify-between items-center w-full mt-1 sm:mt-0.5">
+                            <div class="text-sm text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 gap-y-1 items-center">
+                                <span class="font-medium text-gray-600 dark:text-gray-300">612 points</span>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <a href="#" class="hover:underline">5 hours ago</a>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <button class="save-btn hover:underline flex items-center gap-1 transition-colors">
+                                    <svg class="w-3 h-3 save-icon" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path></svg>
+                                    save
+                                </button>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <a href="#" class="hover:underline font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1">210 comments</a>
+                            </div>
+                            <span class="text-gray-500 dark:text-gray-400 text-sm flex-shrink-0 ml-2">by <a href="#" class="hover:underline font-medium text-gray-700 dark:text-gray-300">zuck</a></span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+
+            <!-- Story Item 3 -->
+            <article class="focusable-item flex items-start gap-2 py-2 group transition-all duration-200">
+                <div class="story-content flex items-start gap-2 w-full">
+                    <div class="text-gray-500 dark:text-gray-400 font-medium min-w-[1.5rem] text-right mt-0.5">3.</div>
+                    <button class="upvote-btn p-1.5 -ml-1 text-gray-400 hover:text-hn cursor-pointer" aria-label="Upvote">
+                        <svg width="14" height="14" viewBox="0 0 24 24" class="upvote-icon"><polygon points="12,3 22,20 2,20" stroke-linejoin="round"/></svg>
+                    </button>
+                    <div class="flex-1 min-w-0 flex flex-col justify-between">
+                        <div class="flex justify-between items-start gap-3 w-full">
+                            <div>
+                                <h2 class="text-lg font-semibold leading-snug inline">
+                                    <a href="#" class="story-link text-gray-900 dark:text-gray-100 hover:underline decoration-gray-300 dark:decoration-gray-600 underline-offset-2">The architecture of a modern fast web app</a>
+                                </h2>
+                                <a href="#" class="inline-block ml-1 text-sm text-gray-500 dark:text-gray-400 hover:underline truncate align-bottom">(fast.dev)</a>
+                            </div>
+                            <button onclick="hideStory(this); return false;" class="flex-shrink-0 text-gray-500 bg-gray-100 hover:bg-gray-200 hover:text-gray-900 border border-gray-200 dark:bg-gray-800/50 dark:hover:bg-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:text-gray-100 transition-colors text-xs font-medium px-2.5 py-1 rounded shadow-sm mt-0.5" aria-label="Hide Story" title="Hide Story">
+                                hide
+                            </button>
+                        </div>
+                        <div class="flex justify-between items-center w-full mt-1 sm:mt-0.5">
+                            <div class="text-sm text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 gap-y-1 items-center">
+                                <span class="font-medium text-gray-600 dark:text-gray-300">430 points</span>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <a href="#" class="hover:underline">7 hours ago</a>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <button class="save-btn hover:underline flex items-center gap-1 transition-colors">
+                                    <svg class="w-3 h-3 save-icon" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path></svg>
+                                    save
+                                </button>
+                                <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">|</span>
+                                <a href="#" class="hover:underline font-medium text-gray-700 dark:text-gray-300 flex items-center gap-1">105 comments</a>
+                            </div>
+                            <span class="text-gray-500 dark:text-gray-400 text-sm flex-shrink-0 ml-2">by <a href="#" class="hover:underline font-medium text-gray-700 dark:text-gray-300">webperf</a></span>
+                        </div>
+                    </div>
+                </div>
+            </article>
+            
+            <div class="pl-8 py-4 mt-4 text-gray-700 dark:text-gray-300 font-medium">
+                <a href="#" class="hover:text-hn transition-colors">More...</a>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- VIEW: THREAD (READING)                     -->
+        <!-- ========================================== -->
+        <div id="view-thread" class="hidden flex flex-col gap-6">
+            
+            <!-- Original Story Block -->
+            <div class="bg-white dark:bg-darksurface rounded-lg p-4 sm:p-6 shadow-sm border border-gray-200 dark:border-gray-800">
+                <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
+                    <!-- Row 1: Upvote & Title -->
+                    <div class="pt-0.5">
+                        <button class="upvote-btn p-1 text-gray-400 hover:text-hn cursor-pointer" aria-label="Upvote">
+                            <svg width="22" height="22" viewBox="0 0 24 24" class="upvote-icon"><polygon points="12,3 22,20 2,20" stroke-linejoin="round"/></svg>
+                        </button>
+                    </div>
+                    <div class="pb-3 border-b border-gray-200 dark:border-gray-800/80">
+                        <h1 class="text-xl sm:text-2xl font-bold leading-tight text-gray-900 dark:text-gray-100">
+                            <a href="#" class="hover:underline">Show HN: I redesigned Hacker News</a>
+                        </h1>
+                    </div>
+                    
+                    <!-- Row 2: Empty & Metadata -->
+                    <div></div>
+                    <div class="text-[15px] text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-4 gap-y-2 items-center">
+                        <span class="font-medium text-hn dark:text-hn">845 points</span>
+                        <span>by <a href="#" class="hover:underline font-medium text-gray-800 dark:text-gray-200">elite_ux</a></span>
+                        <button class="save-btn hover:underline flex items-center gap-1.5 transition-colors">
+                            <svg class="w-4 h-4 save-icon" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"></path></svg>
+                            save
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="mt-6 ml-11">
+                    <textarea class="w-full sm:w-2/3 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-3 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-hn focus:border-transparent transition-all" rows="4" placeholder="Add a comment..."></textarea>
+                    <div class="mt-2">
+                        <button class="bg-gray-800 dark:bg-gray-200 hover:bg-hn dark:hover:bg-hn text-white dark:text-black font-semibold py-1.5 px-4 rounded transition-colors text-sm">Add Comment</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Comment Tree -->
+            <div class="space-y-4">
+                
+                <!-- Root Comment 1 -->
+                <div class="focusable-item text-base text-gray-800 dark:text-gray-200 p-1">
+                    <div class="flex items-center gap-2 cursor-pointer py-1.5 select-none hover:bg-gray-100 dark:hover:bg-gray-800/50 rounded px-2 -ml-2 transition-colors" onclick="toggleComment(this)">
+                        <button class="upvote-btn text-gray-400 hover:text-hn p-1 -ml-1">
+                            <svg width="12" height="12" viewBox="0 0 24 24" class="upvote-icon"><polygon points="12,3 22,20 2,20" stroke-linejoin="round"/></svg>
+                        </button>
+                        <a href="#" class="font-semibold hover:underline text-gray-900 dark:text-gray-100" onclick="event.stopPropagation()">pg</a>
+                        <span class="text-xs text-gray-500">2 hours ago</span>
+                        <span class="text-xs text-gray-400 font-mono toggle-indicator ml-auto sm:ml-2">[-]</span>
+                    </div>
+                    
+                    <div class="comment-body thread-line pl-4 sm:pl-6 ml-[13px] mt-1 space-y-4">
+                        <div class="leading-relaxed space-y-3 pr-2">
+                            <p>This is precisely the direction web design needs to move. We've spent the last 15 years layering abstractions and heavy DOM trees just to render text on a screen.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Root Comment 2 -->
+                <div class="focusable-item text-base text-gray-800 dark:text-gray-200 mt-6 pt-4 border-t border-gray-200 dark:border-gray-800/60 p-1">
+                    <div class="flex items-center gap-2 cursor-pointer py-1.5 select-none hover:bg-gray-100 dark:hover:bg-gray-800/50 rounded px-2 -ml-2 transition-colors" onclick="toggleComment(this)">
+                        <button class="upvote-btn text-gray-400 hover:text-hn p-1 -ml-1">
+                            <svg width="12" height="12" viewBox="0 0 24 24" class="upvote-icon"><polygon points="12,3 22,20 2,20" stroke-linejoin="round"/></svg>
+                        </button>
+                        <a href="#" class="font-semibold hover:underline text-gray-900 dark:text-gray-100" onclick="event.stopPropagation()">tech_lead</a>
+                        <span class="text-xs text-gray-500">3 hours ago</span>
+                        <span class="text-xs text-gray-400 font-mono toggle-indicator ml-auto sm:ml-2">[-]</span>
+                    </div>
+                    
+                    <div class="comment-body thread-line pl-4 sm:pl-6 ml-[13px] mt-1 space-y-4">
+                        <div class="leading-relaxed space-y-3 pr-2">
+                            <p>Finally, click targets that I can actually hit on my phone without zooming in! 👏</p>
+                        </div>
+                        
+                        <!-- Nested Child Comment -->
+                        <div class="focusable-item text-base text-gray-800 dark:text-gray-200 mt-3 pt-3 p-1">
+                            <div class="flex items-center gap-2 cursor-pointer py-1.5 select-none hover:bg-gray-100 dark:hover:bg-gray-800/50 rounded px-2 -ml-2 transition-colors" onclick="toggleComment(this)">
+                                <button class="upvote-btn text-gray-400 hover:text-hn p-1 -ml-1">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" class="upvote-icon"><polygon points="12,3 22,20 2,20" stroke-linejoin="round"/></svg>
+                                </button>
+                                <a href="#" class="font-semibold hover:underline text-gray-900 dark:text-gray-100" onclick="event.stopPropagation()">mobile_dev</a>
+                                <span class="text-xs text-gray-500">1 hour ago</span>
+                                <span class="text-xs text-gray-400 dark:text-gray-500 mx-1">|</span>
+                                <button class="text-xs text-gray-500 hover:text-hn hover:underline transition-colors" onclick="event.stopPropagation(); jumpToParent(this);">parent</button>
+                                <span class="text-xs text-gray-400 font-mono toggle-indicator ml-auto sm:ml-2">[-]</span>
+                            </div>
+                            
+                            <div class="comment-body thread-line pl-4 sm:pl-6 ml-[13px] mt-1 space-y-4">
+                                <div class="leading-relaxed space-y-3 pr-2">
+                                    <p>Exactly. The tap targets on the original HN are so small that it's practically a minigame just to collapse a thread on iOS.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        
+        <!-- Floating Back Button (Visible only in thread view) -->
+        <button id="floating-back" class="hidden fixed bottom-6 right-6 md:bottom-10 md:right-10 bg-gray-900 dark:bg-gray-100 text-white dark:text-black rounded-full p-3.5 shadow-xl hover:bg-hn dark:hover:bg-hn hover:scale-105 active:scale-95 transition-all z-50 group" aria-label="Back to Feed" onclick="switchView('feed')">
+            <svg class="w-6 h-6 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+        </button>
+    </main>
+
+    <!-- Vanilla JS Logic -->
+    <script>
+        // --- Density Management ---
+        function setDensity(level) {
+            document.body.setAttribute('data-density', level);
+            
+            // Reset button styles
+            document.querySelectorAll('.density-btn').forEach(btn => {
+                btn.classList.remove('bg-white', 'text-black', 'shadow-sm');
+                btn.classList.add('text-black/70');
+            });
+            
+            // Apply active button styles
+            const activeBtn = document.getElementById('btn-' + level);
+            activeBtn.classList.remove('text-black/70');
+            activeBtn.classList.add('bg-white', 'text-black', 'shadow-sm');
+            
+            // Re-calculate vim focusables due to possible layout shifts
+            updateFocusables();
+        }
+
+        // --- View Switching ---
+        function switchView(viewName) {
+            const feedView = document.getElementById('view-feed');
+            const threadView = document.getElementById('view-thread');
+            const floatingBack = document.getElementById('floating-back');
+            
+            if (viewName === 'feed') {
+                feedView.classList.remove('hidden');
+                threadView.classList.add('hidden');
+                floatingBack.classList.add('hidden');
+            } else if (viewName === 'thread') {
+                feedView.classList.add('hidden');
+                threadView.classList.remove('hidden');
+                floatingBack.classList.remove('hidden');
+            }
+            window.scrollTo(0, 0);
+            updateFocusables(); // Refresh Vim navigation targets
+        }
+
+        // --- Tap-to-Collapse ---
+        function toggleComment(headerElement) {
+            const bodyElement = headerElement.nextElementSibling;
+            const indicator = headerElement.querySelector('.toggle-indicator');
+            
+            if (bodyElement.classList.contains('collapsed-content')) {
+                bodyElement.classList.remove('collapsed-content');
+                indicator.innerHTML = '[-]';
+                headerElement.classList.remove('opacity-75');
+            } else {
+                bodyElement.classList.add('collapsed-content');
+                indicator.innerHTML = '[+]';
+                headerElement.classList.add('opacity-75');
+            }
+        }
+
+        // --- Inline Undo for Hiding Stories ---
+        function hideStory(btn) {
+            const article = btn.closest('article');
+            const content = article.querySelector('.story-content');
+            
+            // Hide the original content
+            content.classList.add('hidden');
+            
+            // Create the Undo Placeholder
+            const undoBanner = document.createElement('div');
+            undoBanner.className = 'undo-banner py-3 px-4 text-sm text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-800/50 rounded-md flex justify-between items-center w-full animate-pulse border border-gray-200 dark:border-gray-700';
+            undoBanner.innerHTML = `
+                <span>Story hidden from feed.</span> 
+                <button class="font-bold text-hn hover:underline px-2 py-1" onclick="undoHide(this)">Undo</button>
+            `;
+            
+            article.appendChild(undoBanner);
+            updateFocusables(); // Remove hidden item from Vim flow
+        }
+
+        function undoHide(btn) {
+            const article = btn.closest('article');
+            article.querySelector('.undo-banner').remove();
+            article.querySelector('.story-content').classList.remove('hidden');
+            updateFocusables(); // Add back to Vim flow
+        }
+
+        // --- Jump to Parent ---
+        function jumpToParent(btn) {
+            // Find the immediate parent comment container
+            // The structure is: nested-comment -> comment-body (thread-line) -> parent-comment-header
+            const currentComment = btn.closest('.focusable-item');
+            const parentThreadContainer = currentComment.parentElement; // This is the .comment-body of the parent
+            
+            if (parentThreadContainer && parentThreadContainer.classList.contains('comment-body')) {
+                // The parent header is the previous sibling of the .comment-body
+                const parentHeader = parentThreadContainer.previousElementSibling;
+                
+                if (parentHeader) {
+                    // Scroll to it
+                    parentHeader.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    
+                    // Add flash animation
+                    parentHeader.classList.remove('highlight-flash'); // Reset if clicked multiple times
+                    // Trigger reflow
+                    void parentHeader.offsetWidth;
+                    parentHeader.classList.add('highlight-flash');
+                }
+            }
+        }
+
+        // Prevent upvote page jump and apply upvoted style state
+        document.querySelectorAll('.upvote-btn').forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.classList.toggle('text-hn');
+                this.classList.toggle('text-gray-400');
+                this.classList.toggle('upvoted');
+            });
+        });
+
+        // Prevent save page jump and apply saved style state
+        document.querySelectorAll('.save-btn').forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.classList.toggle('text-hn');
+                this.classList.toggle('saved');
+            });
+        });
+
+        // --- Vim Navigation (j/k) ---
+        let activeVimIndex = -1;
+        let focusableItems = [];
+
+        function updateFocusables() {
+            // Get all focusable articles/comments that are NOT currently hidden
+            focusableItems = Array.from(document.querySelectorAll('.focusable-item')).filter(item => {
+                // Ensure it doesn't have the hidden class (like via the hide button) and is visible in current view
+                const isViewVisible = !item.closest('#view-feed.hidden') && !item.closest('#view-thread.hidden');
+                const isContentVisible = !item.querySelector('.story-content.hidden');
+                return isViewVisible && isContentVisible;
+            });
+            activeVimIndex = -1; // Reset when view changes
+            document.querySelectorAll('.vim-focused').forEach(el => el.classList.remove('vim-focused'));
+        }
+
+        document.addEventListener('keydown', (e) => {
+            // Ignore keystrokes if typing in an input or textarea
+            if(e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+            
+            if (e.key === 'j' || e.key === 'k') {
+                e.preventDefault();
+                if (focusableItems.length === 0) return;
+
+                // Remove highlight from previous item
+                if (activeVimIndex >= 0 && focusableItems[activeVimIndex]) {
+                    focusableItems[activeVimIndex].classList.remove('vim-focused');
+                }
+
+                // Update Index
+                if (e.key === 'j') {
+                    activeVimIndex = Math.min(activeVimIndex + 1, focusableItems.length - 1);
+                } else if (e.key === 'k') {
+                    activeVimIndex = Math.max(activeVimIndex - 1, 0);
+                }
+
+                // Add highlight and scroll to new item
+                const activeItem = focusableItems[activeVimIndex];
+                if (activeItem) {
+                    activeItem.classList.add('vim-focused');
+                    activeItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
+        });
+
+        // Initialize setup on load
+        window.addEventListener('DOMContentLoaded', () => {
+            setDensity('comfortable'); // Default state
+            updateFocusables();
+        });
+    </script>
+</body>
+</html>
