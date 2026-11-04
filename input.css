@@ -123,6 +123,17 @@ html {
   border-radius: 4px;
 }
 
+/* Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, ::before, ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 /* --- Density Layout Controls --- */
 body[data-density="compact"] .focusable-item {
   padding-top: 0.25rem;

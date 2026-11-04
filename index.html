@@ -12,7 +12,7 @@
 <body data-density="comfortable" class="bg-hnbg dark:bg-darkbg text-gray-900 dark:text-gray-200 antialiased font-sans min-h-screen flex flex-col selection:bg-hn/30">
 
     <!-- Accessible Skip Link -->
-    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+    <a href="#app" class="skip-link visually-hidden">Skip to main content</a>
 
     <!-- ARIA Live Region for Screen Readers -->
     <div id="a11y-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
@@ -21,7 +21,7 @@
     <header class="sticky top-0 z-50 bg-hn text-black shadow-md">
         <div class="max-w-5xl mx-auto px-4 py-2 flex items-center justify-between">
             <div class="flex items-center gap-3">
-                <button onclick="window.HNApp.navigateToFeed('top')" class="flex items-center justify-center w-6 h-6 border-2 border-black font-bold text-black hover:bg-black hover:text-hn transition-colors flex-shrink-0" aria-label="Hacker News Home">Y</button>
+                <button onclick="go('#/top')" class="flex items-center justify-center w-6 h-6 border-2 border-black font-bold text-black hover:bg-black hover:text-hn transition-colors flex-shrink-0" aria-label="Hacker News Home">Y</button>
                 <nav class="hidden md:flex items-center gap-4 text-sm font-semibold text-black/80" aria-label="Primary Navigation">
                     <a href="#/top" class="hn-nav-link hover:text-white transition-colors text-black font-bold" data-tab="top">Hacker News</a>
                     <a href="#/new" class="hn-nav-link hover:text-white transition-colors text-black/80" data-tab="new">new</a>
@@ -43,19 +43,19 @@
 
                 <!-- Density Controls -->
                 <div class="hidden md:flex items-center bg-black/10 rounded-full p-0.5 text-xs font-semibold" aria-label="Layout Density">
-                    <button onclick="window.HNApp.setDensity('compact')" id="btn-compact" class="density-btn p-1.5 rounded-full text-black/70 hover:text-black transition-all" title="Compact Layout" aria-label="Compact Layout" aria-pressed="false">
+                    <button onclick="setDensity('compact')" id="btn-compact" class="density-btn p-1.5 rounded-full text-black/70 hover:text-black transition-all" title="Compact Layout" aria-label="Compact Layout" aria-pressed="false">
                         <!-- 4 tightly packed lines icon -->
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg>
                     </button>
-                    <button onclick="window.HNApp.setDensity('comfortable')" id="btn-comfortable" class="density-btn p-1.5 rounded-full bg-white text-black shadow-sm transition-all" title="Comfortable Layout" aria-label="Comfortable Layout" aria-pressed="true">
+                    <button onclick="setDensity('comfortable')" id="btn-comfortable" class="density-btn p-1.5 rounded-full bg-white text-black shadow-sm transition-all" title="Comfortable Layout" aria-label="Comfortable Layout" aria-pressed="true">
                         <!-- 3 comfortably spaced lines icon -->
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7h16M4 12h16M4 17h16"></path></svg>
                     </button>
                 </div>
 
                 <div class="text-sm font-semibold text-black/80 flex items-center gap-3">
-                    <button onclick="window.HNApp.toggleShortcutsModal(true)" class="hidden lg:inline-block text-xs bg-black/10 hover:bg-black/20 px-2 py-0.5 rounded text-black font-medium transition-colors cursor-pointer" title="View Keyboard Shortcuts">Press 'j' / 'k' to navigate</button>
-                    <button onclick="window.HNApp.openLoginModal()" class="hover:text-white transition-colors ml-2 font-semibold">login</button>
+                    <button type="button" onclick="toggleHelp(true)" class="hidden lg:inline-block text-xs bg-black/10 hover:bg-black/20 px-2 py-0.5 rounded text-black font-medium transition-colors cursor-pointer" title="View Keyboard Shortcuts">Press 'j' / 'k' to navigate, '?' for all keys</button>
+                    <button type="button" onclick="openLoginModal()" class="hover:text-white transition-colors ml-2 font-semibold">login</button>
                 </div>
             </div>
         </div>
@@ -75,7 +75,7 @@
         </div>
     </header>
 
-    <main id="main-content" class="flex-grow w-full max-w-5xl mx-auto p-2 sm:p-4 pb-20">
+    <main id="app" class="flex-grow w-full max-w-5xl mx-auto p-2 sm:p-4 pb-20">
         
         <!-- ========================================== -->
         <!-- VIEW: FEED (DISCOVERY)                     -->
@@ -87,7 +87,7 @@
             </div>
             
             <div id="more-container" class="pl-8 py-4 mt-4 text-gray-700 dark:text-gray-300 font-medium">
-                <button id="btn-more" onclick="window.HNApp.loadMoreStories()" class="hover:text-hn transition-colors flex items-center gap-2 font-medium" aria-label="Load more stories">
+                <button id="btn-more" type="button" onclick="loadMoreStories()" class="hover:text-hn transition-colors flex items-center gap-2 font-medium" aria-label="Load more stories">
                     <span>More...</span>
                 </button>
             </div>
@@ -109,7 +109,7 @@
                 <div class="ml-0 sm:ml-11">
                     <textarea id="new-comment-text" name="comment" class="w-full sm:w-3/4 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-3 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-hn focus:border-transparent transition-all" rows="4" placeholder="Add a comment..."></textarea>
                     <div class="mt-2">
-                        <button id="btn-add-comment" class="bg-gray-800 dark:bg-gray-200 hover:bg-hn dark:hover:bg-hn text-white dark:text-black font-semibold py-1.5 px-4 rounded transition-colors text-sm">Add Comment</button>
+                        <button id="btn-add-comment" type="button" class="bg-gray-800 dark:bg-gray-200 hover:bg-hn dark:hover:bg-hn text-white dark:text-black font-semibold py-1.5 px-4 rounded transition-colors text-sm">Add Comment</button>
                     </div>
                 </div>
             </div>
@@ -121,61 +121,27 @@
         </div>
         
         <!-- Floating Back Button (Visible only in thread view) -->
-        <button id="floating-back" class="hidden fixed bottom-6 right-6 md:bottom-10 md:right-10 bg-gray-900 dark:bg-gray-100 text-white dark:text-black rounded-full p-3.5 shadow-xl hover:bg-hn dark:hover:bg-hn hover:scale-105 active:scale-95 transition-all z-50 group" aria-label="Back to Feed" onclick="window.HNApp.goBack()">
+        <button id="floating-back" type="button" class="hidden fixed bottom-6 right-6 md:bottom-10 md:right-10 bg-gray-900 dark:bg-gray-100 text-white dark:text-black rounded-full p-3.5 shadow-xl hover:bg-hn dark:hover:bg-hn hover:scale-105 active:scale-95 transition-all z-50 group" aria-label="Back to Feed" onclick="goBack()">
             <svg class="w-6 h-6 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
         </button>
     </main>
 
-    <!-- Keyboard Shortcuts Dialog -->
-    <dialog id="shortcuts-dialog" class="backdrop:bg-black/60 bg-white dark:bg-darksurface text-gray-900 dark:text-gray-100 rounded-xl p-6 max-w-md w-full shadow-2xl border border-gray-200 dark:border-gray-800 m-auto">
-        <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-200 dark:border-gray-800">
-            <h2 class="text-lg font-bold">Keyboard Navigation</h2>
-            <button onclick="window.HNApp.toggleShortcutsModal(false)" class="text-gray-500 hover:text-gray-900 dark:hover:text-white p-1 rounded font-bold text-lg" aria-label="Close dialog">✕</button>
+    <!-- Help Overlay Modal (Keyboard Shortcuts) -->
+    <div id="help" class="hidden fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <div class="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-lg bg-white dark:bg-darksurface text-gray-900 dark:text-gray-100 shadow-xl border border-gray-200 dark:border-gray-800 p-5">
+            <div class="flex items-center justify-between mb-3">
+                <h2 id="help-title" class="font-bold text-lg">Keyboard shortcuts</h2>
+                <button type="button" data-help-close class="text-sm font-semibold text-gray-500 hover:text-hn">Close</button>
+            </div>
+            <dl id="help-list" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm items-baseline"></dl>
         </div>
-        <div class="space-y-2.5 text-sm">
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Next item</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">j</kbd>
-            </div>
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Previous item</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">k</kbd>
-            </div>
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Open story / thread</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">o / Enter</kbd>
-            </div>
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Upvote focused item</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">a</kbd>
-            </div>
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Save focused story</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">s</kbd>
-            </div>
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Collapse / expand comment</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">c</kbd>
-            </div>
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Hide focused story</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">h</kbd>
-            </div>
-            <div class="flex justify-between items-center py-1">
-                <span class="text-gray-600 dark:text-gray-400">Toggle shortcuts help</span>
-                <kbd class="px-2 py-1 bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded font-mono text-xs font-semibold">?</kbd>
-            </div>
-        </div>
-        <div class="mt-6 text-right">
-            <button onclick="window.HNApp.toggleShortcutsModal(false)" class="px-4 py-1.5 bg-hn text-black font-semibold rounded text-sm hover:opacity-90 transition-opacity">Got it</button>
-        </div>
-    </dialog>
+    </div>
 
     <!-- Login / Account Dialog -->
     <dialog id="login-dialog" class="backdrop:bg-black/60 bg-white dark:bg-darksurface text-gray-900 dark:text-gray-100 rounded-xl p-6 max-w-sm w-full shadow-2xl border border-gray-200 dark:border-gray-800 m-auto">
         <div class="flex justify-between items-center mb-4 pb-2 border-b border-gray-200 dark:border-gray-800">
             <h2 class="text-lg font-bold">Hacker News Account</h2>
-            <button onclick="window.HNApp.closeLoginModal()" class="text-gray-500 hover:text-gray-900 dark:hover:text-white p-1 rounded font-bold text-lg" aria-label="Close dialog">✕</button>
+            <button type="button" onclick="closeLoginModal()" class="text-gray-500 hover:text-gray-900 dark:hover:text-white p-1 rounded font-bold text-lg" aria-label="Close dialog">✕</button>
         </div>
         <div class="space-y-4 text-sm">
             <div>
@@ -185,7 +151,7 @@
             <p class="text-xs text-gray-500 dark:text-gray-400">Logged in as a local user. Your upvotes, saved stories, density preferences, and comments are persisted securely in your browser's local storage.</p>
         </div>
         <div class="mt-6 flex justify-end gap-2">
-            <button onclick="window.HNApp.closeLoginModal()" class="px-4 py-1.5 bg-hn text-black font-semibold rounded text-sm hover:opacity-90 transition-opacity">Done</button>
+            <button type="button" onclick="closeLoginModal()" class="px-4 py-1.5 bg-hn text-black font-semibold rounded text-sm hover:opacity-90 transition-opacity">Done</button>
         </div>
     </dialog>
 
