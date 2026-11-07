@@ -36,16 +36,25 @@ test('navigation joins a prefetched discussion instead of starting duplicate req
 
 test('feed requests are shared and fresh cache avoids all network work', async () => {
   let requests = 0;
-  const api = client(async () => { requests++; return response({ hits: [hit(2)] }); });
+  const api = client(async url => {
+    requests++;
+    if (url.includes('stories.json')) return response([2]);
+    if (url.includes('/search')) return response({ hits: [hit(2)] });
+    return response(item(2));
+  });
   const [a, b] = await Promise.all([api.feed('new'), api.feed('new')]);
   assert.strictEqual(a, b);
   assert.strictEqual(await api.feed('new'), a);
-  assert.equal(requests, 1);
+  assert.equal(requests, 2);
 });
 
 test('reload restores cached feed and thread without a network request', async () => {
   const disk = storage();
-  const api = client(async url => response(url.includes('/items/') ? item(3) : { hits: [hit(3)] }), { storage: disk });
+  const api = client(async url => {
+    if (url.includes('stories.json')) return response([3]);
+    if (url.includes('/item')) return response(item(3));
+    return response({ hits: [hit(3)] });
+  }, { storage: disk });
   await api.feed('new');
   await api.thread(3);
   const reloaded = client(() => { throw new Error('network must not run'); }, { storage: disk });
@@ -57,9 +66,10 @@ test('reload restores cached feed and thread without a network request', async (
 test('stale content is available synchronously and survives failed revalidation', async () => {
   let time = 1000;
   let fail = false;
-  const api = client(async () => {
+  const api = client(async url => {
     if (fail) throw new Error('offline');
-    return response({ hits: [hit(4)] });
+    if (url.includes('stories.json')) return response([4]);
+    return response(item(4));
   }, { now: () => time });
   const old = await api.feed('new');
   time += 61000;
@@ -72,9 +82,15 @@ test('stale content is available synchronously and survives failed revalidation'
 test('expired content is discarded and a manual refresh bypasses fresh cache', async () => {
   let requests = 0;
   let time = 1000;
-  const api = client(async () => { requests++; return response({ hits: [hit(requests)] }); }, { now: () => time });
+  const api = client(async url => {
+    requests++;
+    if (url.includes('stories.json')) return response([requests]);
+    if (url.includes('/search')) return response({ hits: [hit(requests)] });
+    const id = Number(url.split('/').at(-1).replace('.json', '')) || requests;
+    return response(item(id));
+  }, { now: () => time });
   await api.feed('new');
-  assert.equal((await api.feed('new', 0, { force: true }))[0].id, 2);
+  assert.equal((await api.feed('new', 0, { force: true }))[0].id, 4);
   time += 86400001;
   assert.equal(api.peekFeed('new'), undefined);
 });
@@ -133,7 +149,11 @@ test('malformed JSON, malformed payloads, and mismatched IDs never enter cache',
 
 test('empty feeds and zero-comment threads are complete cached results', async () => {
   let requests = 0;
-  const api = client(async url => { requests++; return response(url.includes('/items/') ? item(12) : { hits: [] }); });
+  const api = client(async url => {
+    requests++;
+    if (url.includes('stories.json')) return response([]);
+    return response(url.includes('/item') ? item(12) : { hits: [] });
+  });
   assert.deepEqual(await api.feed('new'), []);
   assert.deepEqual((await api.thread(12)).children, []);
   await api.feed('new');
@@ -143,7 +163,10 @@ test('empty feeds and zero-comment threads are complete cached results', async (
 
 test('speculation is limited to two requests and does not block foreground work', async () => {
   const finish = [];
-  const api = client(url => new Promise(resolve => finish.push(() => resolve(response(item(Number(url.split('/').at(-1))))))));
+  const api = client(url => new Promise(resolve => {
+    const id = Number(url.split('/').at(-1).replace('.json', ''));
+    finish.push(() => resolve(response(item(id))));
+  }));
   api.prefetchThread(13);
   api.prefetchThread(14);
   api.prefetchThread(15);
@@ -178,21 +201,24 @@ test('storage quota failures and corrupt stored data never prevent loading', asy
 test('persistent cache is bounded and leaves user data intact', async () => {
   const disk = storage();
   disk.setItem('saved', '[{"id":99}]');
-  const api = client(async url => response(item(Number(url.split('/').at(-1)))), { storage: disk });
+  const api = client(async url => {
+    const id = Number(url.split('/').at(-1).replace('.json', ''));
+    return response(item(id));
+  }, { storage: disk });
   for (let id = 20; id < 40; id++) await api.thread(id);
   assert.equal(disk.length, 13);
   assert.equal(disk.getItem('saved'), '[{"id":99}]');
 });
 
 test('normalization preserves comment order, deleted parents, and deep trees', async () => {
-  const deep = { id: 101, text: 'root', children: [] };
+  const deep = { id: 101, title: 'Deep', text: 'root', children: [] };
   let node = deep;
   for (let i = 0; i < 5000; i++) {
     const child = { id: 102 + i, text: 'child', children: [] };
     node.children.push(child);
     node = child;
   }
-  const api = client(async () => response({ id: 100, children: [
+  const api = client(async () => response({ id: 100, title: 'Root Story', children: [
     { id: 99, text: '', children: [{ id: 98, text: 'surviving reply', children: [] }] },
     { id: 97, text: '', children: [] }, deep
   ] }));
@@ -309,6 +335,33 @@ test('feeds respect API page metadata for partial pages and exact-size final pag
     const page = Number(new URL(url).searchParams.get('page'));
     return response({ hits: Array.from({ length: page ? 30 : 12 }, (_, i) => hit(13000 + page * 30 + i)), nbPages: 2 });
   });
-  assert.equal((await api.feedPage('new', 0)).hasMore, true);
-  assert.equal((await api.feedPage('new', 1)).hasMore, false);
+  assert.equal((await api.feedPage('past', 0)).hasMore, true);
+  assert.equal((await api.feedPage('past', 1)).hasMore, false);
+});
+
+test('thread recursively resolves Firebase kids tree with bounded concurrency', async () => {
+  const api = client(async url => {
+    if (url.endsWith('/item/200.json')) {
+      return response({ id: 200, title: 'Discussion 200', by: 'alice', score: 25, descendants: 3, kids: [201, 202] });
+    }
+    if (url.endsWith('/item/201.json')) {
+      return response({ id: 201, parent: 200, by: 'bob', text: 'Top comment', kids: [203], time: 1000 });
+    }
+    if (url.endsWith('/item/202.json')) {
+      return response({ id: 202, parent: 200, by: 'charlie', text: 'Another comment', kids: [], time: 1001 });
+    }
+    if (url.endsWith('/item/203.json')) {
+      return response({ id: 203, parent: 201, by: 'dave', text: 'Nested reply', kids: [], time: 1002 });
+    }
+    throw new Error('Unexpected URL: ' + url);
+  });
+  const result = await api.thread(200);
+  assert.equal(result.id, 200);
+  assert.equal(result.title, 'Discussion 200');
+  assert.equal(result.children.length, 2);
+  assert.equal(result.children[0].id, 201);
+  assert.equal(result.children[0].children.length, 1);
+  assert.equal(result.children[0].children[0].id, 203);
+  assert.equal(result.children[0].children[0].text, 'Nested reply');
+  assert.equal(result.children[1].id, 202);
 });

@@ -5,9 +5,12 @@ The existing layout, hash links, keyboard navigation, browser preferences, and
 saved stories are preserved. Feeds automatically load another page at 60% scroll
 or within 200 pixels of the bottom. The More button remains available for retries.
 
-The Top feed pages through Hacker News’ full ranked list, rather than Algolia’s
-front-page-only tag. Story summaries are batched, with official API fallback for
-items that are not indexed yet. Pagination uses explicit continuation metadata.
+Core feeds (`top`, `new`, `best`, `ask`, `show`, `jobs`), item threads,
+and user profiles are loaded directly via the official Hacker News Firebase API
+(`https://hacker-news.firebaseio.com/v0/`), with recursive concurrent resolution
+of comment trees. Algolia is retained for full-text search, user activity by tag,
+and past date filtering (`points > 100`). Story summaries use batched lookups with
+automatic official API fallback. Pagination uses explicit continuation metadata.
 
 ## Local development
 

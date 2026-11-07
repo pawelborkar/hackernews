@@ -55,6 +55,65 @@ async function setup(t, handler, init) {
   });
   if (init) await page.addInitScript(init);
   await page.route('https://hn.algolia.com/api/v1/**', route => handler(new URL(route.request().url()), route));
+  await page.route('https://hacker-news.firebaseio.com/v0/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('stories.json')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(Array.from({ length: 500 }, (_, i) => 1000 + i)),
+      });
+    }
+    if (url.pathname.includes('/user/')) {
+      const username = url.pathname.split('/').at(-1).replace('.json', '');
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: username, karma: 1, created: 1200000000, about: '' }),
+      });
+    }
+    const wrappedRoute = new Proxy(route, {
+      get(target, prop) {
+        if (prop === 'fulfill') {
+          return async (options) => {
+            if (options && options.status && options.status >= 400) return target.fulfill(options);
+            try {
+              const body = JSON.parse(options.body);
+              if (url.pathname.includes('/item/') && body && Array.isArray(body.hits)) {
+                const id = Number(url.pathname.split('/').at(-1).replace('.json', ''));
+                const hit = body.hits.find(h => Number(h.objectID || h.id) === id) || body.hits[0];
+                if (hit) {
+                  return target.fulfill({
+                    ...options,
+                    body: JSON.stringify({
+                      id: Number(hit.objectID || hit.id),
+                      title: hit.title || hit.story_title,
+                      by: hit.author,
+                      score: hit.points || 10,
+                      descendants: hit.num_comments || 0,
+                      time: hit.created_at_i || 1200000000,
+                      url: hit.url || '',
+                      text: hit.story_text || hit.comment_text || '',
+                      type: hit.type || 'story',
+                      kids: [],
+                    }),
+                  });
+                }
+              }
+            } catch {}
+            return target.fulfill(options);
+          };
+        }
+        return Reflect.get(target, prop);
+      }
+    });
+
+    const mappedUrl = new URL(url);
+    if (mappedUrl.pathname.includes('/item/')) {
+      mappedUrl.pathname = mappedUrl.pathname.replace('/item/', '/items/').replace('.json', '');
+    }
+    return handler(mappedUrl, wrappedRoute);
+  });
   t.after(async () => { await context.close(); assert.deepEqual(errors, [], 'uncaught browser errors'); });
   return page;
 }
@@ -127,7 +186,7 @@ test('late discussion response cannot replace a different discussion', async t =
   await started.promise;
   await page.evaluate(() => { location.hash = '#/item/402'; });
   await threadReady(page, 402);
-  const finished = page.waitForResponse(response => response.url().endsWith('/401'));
+  const finished = page.waitForResponse(response => response.url().includes('/401'));
   old.resolve();
   await finished;
   await pause(80);

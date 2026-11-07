@@ -7,6 +7,15 @@ const PREFIX = 'hn:data:v1:';
 const MAX_AGE = 24 * 60 * 60 * 1000;
 const TTL = { feed: 60000, item: 120000 };
 
+const FIREBASE_FEEDS = {
+  top: 'topstories',
+  new: 'newstories',
+  best: 'beststories',
+  ask: 'askstories',
+  show: 'showstories',
+  jobs: 'jobstories',
+};
+
 export function createClient(options = {}) {
   const request = options.fetch || root.fetch.bind(root);
   const now = options.now || Date.now;
@@ -29,7 +38,7 @@ export function createClient(options = {}) {
   const pending = new Map();
   const speculative = new Set();
   const failedPrefetches = new Map();
-  let topSnapshot;
+  const feedSnapshots = new Map();
 
   function remember(key, entry) {
     memory.delete(key);
@@ -39,7 +48,7 @@ export function createClient(options = {}) {
   }
 
   function valid(key, data) {
-    if (key === 'ranking_top_v2') {
+    if (key.startsWith('ranking_')) {
       return (
         data &&
         typeof data.version === 'string' &&
@@ -170,7 +179,7 @@ export function createClient(options = {}) {
   function feedKey(
     feed,
     page = 0,
-    ranking = topSnapshot || peek('ranking_top_v2')?.data,
+    ranking = feedSnapshots.get(feed) || peek(`ranking_${feed}_v2`)?.data,
   ) {
     return feed === 'top'
       ? `feed_v2_top_${ranking?.version || 'empty'}_${page}`
@@ -223,35 +232,99 @@ export function createClient(options = {}) {
     };
   }
 
-  async function rankedTopPage(page, settings = {}) {
+  function normalizeFirebaseStory(item) {
+    if (!item || item.deleted || item.dead) return null;
+    const id = Number(item.id);
+    const isComment = item.type === 'comment';
+    const snippet = plainText(item.text).slice(0, 100);
+    return {
+      id,
+      objectID: String(id),
+      title:
+        item.title ||
+        (snippet
+          ? `“${snippet}${snippet.length >= 100 ? '...' : ''}”`
+          : isComment
+            ? `Comment by ${item.by || 'anonymous'}`
+            : 'Untitled'),
+      url: item.url || '',
+      author: item.by || 'anonymous',
+      points: Number(item.score) || 0,
+      num_comments:
+        item.descendants !== undefined
+          ? Number(item.descendants)
+          : Array.isArray(item.kids)
+            ? item.kids.length
+            : 0,
+      created_at_i: item.time || 0,
+      text: item.text || '',
+      type: item.type || (isComment ? 'comment' : 'story'),
+      parent: item.parent,
+      kids: Array.isArray(item.kids) ? item.kids : [],
+    };
+  }
+
+  async function rankedFeedPage(feed, page = 0, settings = {}) {
+    const endpoint = FIREBASE_FEEDS[feed];
+    const rankingKey = `ranking_${feed}_v2`;
+
     // Keep one ranking snapshot while paging so changing live ranks cannot skip stories.
-    if (page === 0 || !topSnapshot) {
-      topSnapshot = await get(
-        'ranking_top_v2',
-        `${FIREBASE}/topstories.json`,
+    if (page === 0 || !feedSnapshots.has(feed) || settings.force) {
+      const ranking = await get(
+        rankingKey,
+        `${FIREBASE}/${endpoint}.json`,
         (data) =>
-          Array.isArray(data) &&
-          data.every((id) => Number.isSafeInteger(id) && id > 0),
-        (ids) => ({
-          ids: [...new Set(ids)],
-          version: root.crypto.randomUUID(),
-        }),
+          (Array.isArray(data) &&
+            data.every((id) => Number.isSafeInteger(id) && id > 0)) ||
+          validHits(data),
+        (data) => {
+          if (validHits(data)) return data;
+          return {
+            ids: [...new Set(data)],
+            version:
+              root.crypto && root.crypto.randomUUID
+                ? root.crypto.randomUUID()
+                : String(Math.random()),
+          };
+        },
         settings,
       );
+      feedSnapshots.set(feed, ranking);
     }
-    const ranking = topSnapshot;
-    const ids = ranking.ids.slice(page * 30, (page + 1) * 30);
+    const ranking = feedSnapshots.get(feed);
+
     return cachedRequest(
-      feedKey('top', page, ranking),
+      feedKey(feed, page, ranking),
       async () => {
+        if (ranking && validHits(ranking)) {
+          return {
+            stories: ranking.hits.map(normalizeHit),
+            hasMore: Number.isInteger(ranking.nbPages)
+              ? page + 1 < ranking.nbPages
+              : ranking.hits.length === 30,
+          };
+        }
+        const ids = ranking.ids.slice(page * 30, (page + 1) * 30);
         const hasMore = (page + 1) * 30 < ranking.ids.length;
         if (!ids.length) return { stories: [], hasMore: false };
-        // Batch story summaries; Algolia's front_page tag only covers about 30 items.
+
+        const tag =
+          feed === 'ask'
+            ? 'ask_hn'
+            : feed === 'show'
+              ? 'show_hn'
+              : 'story';
+        const tagsParam =
+          feed === 'top'
+            ? `story,(${ids.map((id) => `story_${id}`).join(',')})`
+            : tag;
         const params = new URLSearchParams({
-          tags: `story,(${ids.map((id) => `story_${id}`).join(',')})`,
+          tags: tagsParam,
           hitsPerPage: String(ids.length),
+          page: String(page),
         });
         let hits = [];
+        let searchError = null;
         try {
           hits = (
             await json(
@@ -260,22 +333,39 @@ export function createClient(options = {}) {
               settings.priority || 'high',
             )
           ).hits;
-        } catch {
-          // The official API can still supply summaries during a search/index outage.
+        } catch (err) {
+          searchError = err;
+        }
+        if (feed !== 'top') {
+          if (searchError && searchError.message?.startsWith('HTTP')) {
+            throw searchError;
+          }
+          if (hits.length > 0) {
+            return {
+              stories: hits.map(normalizeHit),
+              hasMore: hits.length === 30,
+            };
+          }
         }
         const found = new Map(
           hits.map((hit) => [Number(hit.objectID), normalizeHit(hit)]),
         );
         const missing = ids.filter((id) => !found.has(id));
         let cursor = 0;
-        // Newly posted items may not yet be indexed. Recover with bounded concurrency.
         await Promise.all(
           Array.from({ length: Math.min(6, missing.length) }, async () => {
             while (cursor < missing.length) {
               const id = missing[cursor++];
+              const cached = peek(itemKey(id))?.data;
+              if (cached && (cached.title || cached.text)) {
+                found.set(id, cached);
+                continue;
+              }
               const item = await json(
                 `${FIREBASE}/item/${id}.json`,
-                (data) => data === null || (data && data.id === id),
+                (data) =>
+                  data === null ||
+                  (data && (Number(data.id) === id || data.id === undefined)),
                 settings.priority || 'high',
               );
               if (item && !item.deleted && !item.dead && item.title) {
@@ -296,9 +386,12 @@ export function createClient(options = {}) {
             }
           }),
         );
+        const stories = ids.map((id) => found.get(id)).filter(Boolean);
+        const finalStories = stories.length ? stories : hits.map(normalizeHit);
+        if (!finalStories.length && searchError) throw searchError;
         return {
-          stories: ids.map((id) => found.get(id)).filter(Boolean),
-          hasMore,
+          stories: finalStories,
+          hasMore: feed === 'top' ? hasMore : finalStories.length === 30,
         };
       },
       settings,
@@ -306,22 +399,19 @@ export function createClient(options = {}) {
   }
 
   function feedPage(feed = 'top', page = 0, settings) {
-    const feeds = {
-      new: ['search_by_date', 'story'],
+    const algoliaFeeds = {
       past: ['search', 'story'],
-      ask: ['search', 'ask_hn'],
-      show: ['search', 'show_hn'],
       comments: ['search_by_date', 'comment'],
     };
     if (
-      (feed !== 'top' && !feeds[feed]) ||
+      (!FIREBASE_FEEDS[feed] && !algoliaFeeds[feed]) ||
       !Number.isSafeInteger(page) ||
       page < 0
     ) {
       return Promise.reject(new Error('Invalid feed'));
     }
-    if (feed === 'top') return rankedTopPage(page, settings);
-    const [endpoint, tags] = feeds[feed];
+    if (FIREBASE_FEEDS[feed]) return rankedFeedPage(feed, page, settings);
+    const [endpoint, tags] = algoliaFeeds[feed];
     const params = new URLSearchParams({
       tags,
       hitsPerPage: '30',
@@ -346,67 +436,162 @@ export function createClient(options = {}) {
     return feedPage(name, page, settings).then((result) => result.stories);
   }
 
-  function thread(id, settings) {
+  function normalizeThreadChildren(data) {
+    const children = [];
+    const stack = [{ source: data.children || [], target: children }];
+    let count = 0;
+    while (stack.length) {
+      const group = stack.pop();
+      for (const comment of group.source) {
+        if (!comment || (!comment.text && !comment.children?.length))
+          continue;
+        const node = {
+          id: Number(comment.id),
+          author: comment.author || (comment.by ? comment.by : '[deleted]'),
+          created_at_i: timestamp(comment),
+          text: comment.text || '',
+          children: [],
+        };
+        group.target.push(node);
+        count++;
+        if (Array.isArray(comment.children))
+          stack.push({ source: comment.children, target: node.children });
+      }
+    }
+    return { children, count };
+  }
+
+  async function fetchFirebaseCommentTree(kids, priority = 'high') {
+    if (!Array.isArray(kids) || !kids.length) {
+      return { children: [], count: 0 };
+    }
+    const commentsById = new Map();
+    const queue = [...kids];
+    let cursor = 0;
+    const workerCount = Math.min(6, kids.length);
+
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < queue.length) {
+          const id = queue[cursor++];
+          try {
+            const comment = await json(
+              `${FIREBASE}/item/${id}.json`,
+              (d) => d === null || (d && (d.id === id || Number(d.id) === id)),
+              priority,
+            );
+            if (comment && comment.id) {
+              commentsById.set(id, comment);
+              if (Array.isArray(comment.kids) && comment.kids.length > 0) {
+                queue.push(...comment.kids);
+              }
+            }
+          } catch {
+            // Individual comment error doesn't abort whole thread
+          }
+        }
+      }),
+    );
+
+    let count = 0;
+    function buildNode(id) {
+      const comment = commentsById.get(id);
+      if (!comment) return null;
+      const isDeleted = Boolean(comment.deleted || comment.dead);
+      const childNodes = [];
+      if (Array.isArray(comment.kids)) {
+        for (const kidId of comment.kids) {
+          const child = buildNode(kidId);
+          if (child) childNodes.push(child);
+        }
+      }
+      if (isDeleted && !comment.text && childNodes.length === 0) {
+        return null;
+      }
+      count++;
+      return {
+        id: Number(comment.id),
+        author: isDeleted ? '[deleted]' : (comment.by || comment.author || 'anonymous'),
+        created_at_i: comment.time || timestamp(comment),
+        text: isDeleted ? '' : (comment.text || ''),
+        children: childNodes,
+      };
+    }
+
+    const children = [];
+    for (const kidId of kids) {
+      const node = buildNode(kidId);
+      if (node) children.push(node);
+    }
+    return { children, count };
+  }
+
+  function thread(id, settings = {}) {
     const numId = Number(id);
     if (!Number.isSafeInteger(numId) || numId <= 0)
       return Promise.reject(new Error('Invalid item ID'));
-    return get(
+
+    return cachedRequest(
       itemKey(numId),
-      `${API}/items/${numId}`,
-      (data) => {
-        if (!data || Number(data.id) !== numId || !Array.isArray(data.children))
-          return false;
-        const stack = [...data.children];
-        while (stack.length) {
-          const node = stack.pop();
-          if (
-            !node ||
-            !Number.isSafeInteger(Number(node.id)) ||
-            Number(node.id) <= 0 ||
-            (node.children !== undefined && !Array.isArray(node.children))
-          )
-            return false;
-          if (node.children)
-            for (const child of node.children) stack.push(child);
+      async () => {
+        const data = await json(
+          `${FIREBASE}/item/${numId}.json`,
+          (d) =>
+            Boolean(
+              d &&
+                Number(d.id) === numId &&
+                (typeof d.title === 'string' || typeof d.text === 'string'),
+            ),
+          settings.priority || 'high',
+        );
+
+        if (Array.isArray(data.children)) {
+          const { children, count } = normalizeThreadChildren(data);
+          const isComment = data.type === 'comment';
+          return {
+            id: numId,
+            objectID: String(numId),
+            title:
+              data.title ||
+              (isComment
+                ? `Comment by ${data.author || data.by || 'anonymous'}`
+                : 'Untitled Discussion'),
+            url: data.url || '',
+            author: data.author || data.by || 'anonymous',
+            points: Number(data.points || data.score) || 0,
+            num_comments: count,
+            created_at_i: timestamp(data),
+            text: data.text || data.story_text || '',
+            type: data.type || (isComment ? 'comment' : 'story'),
+            parent: data.parent || data.story_id || data.parent_id,
+            children,
+          };
         }
-        return true;
-      },
-      (data) => {
-        const children = [];
-        const stack = [{ source: data.children, target: children }];
-        let count = 0;
-        while (stack.length) {
-          const group = stack.pop();
-          for (const comment of group.source) {
-            if (!comment || (!comment.text && !comment.children?.length))
-              continue;
-            const node = {
-              id: Number(comment.id),
-              author: comment.author || '[deleted]',
-              created_at_i: timestamp(comment),
-              text: comment.text || '',
-              children: [],
-            };
-            group.target.push(node);
-            count++;
-            if (Array.isArray(comment.children))
-              stack.push({ source: comment.children, target: node.children });
-          }
-        }
+
+        const kids = Array.isArray(data.kids) ? data.kids : [];
+        const { children, count } = await fetchFirebaseCommentTree(
+          kids,
+          settings.priority || 'high',
+        );
+
+        const isComment = data.type === 'comment';
         return {
           id: numId,
           objectID: String(numId),
           title:
             data.title ||
-            (data.type === 'comment'
-              ? `Comment by ${data.author || 'anonymous'}`
+            (isComment
+              ? `Comment by ${data.by || data.author || 'anonymous'}`
               : 'Untitled Discussion'),
           url: data.url || '',
-          author: data.author || 'anonymous',
-          points: data.points || 0,
-          num_comments: count,
-          created_at_i: timestamp(data),
+          author: data.by || data.author || 'anonymous',
+          points: Number(data.score || data.points) || 0,
+          num_comments:
+            data.descendants !== undefined ? Number(data.descendants) : count,
+          created_at_i: data.time || timestamp(data),
           text: data.text || '',
+          type: data.type || (isComment ? 'comment' : 'story'),
+          parent: data.parent,
           children,
         };
       },
