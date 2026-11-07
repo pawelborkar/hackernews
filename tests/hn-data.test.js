@@ -1,7 +1,8 @@
 'use strict';
-const { test } = require('node:test');
+const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
-const { createClient } = require('../hn-data');
+let createClient;
+before(async () => { ({ createClient } = await import('../hn-data.mjs')); });
 
 const hit = id => ({ objectID: String(id), title: `Story ${id}`, author: 'alice', points: 10, num_comments: 2 });
 const item = id => ({ id, title: `Story ${id}`, children: [] });
@@ -36,21 +37,21 @@ test('navigation joins a prefetched discussion instead of starting duplicate req
 test('feed requests are shared and fresh cache avoids all network work', async () => {
   let requests = 0;
   const api = client(async () => { requests++; return response({ hits: [hit(2)] }); });
-  const [a, b] = await Promise.all([api.feed('top'), api.feed('top')]);
+  const [a, b] = await Promise.all([api.feed('new'), api.feed('new')]);
   assert.strictEqual(a, b);
-  assert.strictEqual(await api.feed('top'), a);
+  assert.strictEqual(await api.feed('new'), a);
   assert.equal(requests, 1);
 });
 
 test('reload restores cached feed and thread without a network request', async () => {
   const disk = storage();
   const api = client(async url => response(url.includes('/items/') ? item(3) : { hits: [hit(3)] }), { storage: disk });
-  await api.feed('top');
+  await api.feed('new');
   await api.thread(3);
   const reloaded = client(() => { throw new Error('network must not run'); }, { storage: disk });
-  assert.equal(reloaded.peekFeed('top')[0].id, 3);
+  assert.equal(reloaded.peekFeed('new')[0].id, 3);
   assert.deepEqual((await reloaded.thread(3)).children, []);
-  assert.equal((await reloaded.feed('top'))[0].id, 3);
+  assert.equal((await reloaded.feed('new'))[0].id, 3);
 });
 
 test('stale content is available synchronously and survives failed revalidation', async () => {
@@ -72,10 +73,10 @@ test('expired content is discarded and a manual refresh bypasses fresh cache', a
   let requests = 0;
   let time = 1000;
   const api = client(async () => { requests++; return response({ hits: [hit(requests)] }); }, { now: () => time });
-  await api.feed('top');
-  assert.equal((await api.feed('top', 0, { force: true }))[0].id, 2);
+  await api.feed('new');
+  assert.equal((await api.feed('new', 0, { force: true }))[0].id, 2);
   time += 86400001;
-  assert.equal(api.peekFeed('top'), undefined);
+  assert.equal(api.peekFeed('new'), undefined);
 });
 
 test('transient errors retry once and successful retry is cached', async () => {
@@ -126,16 +127,16 @@ test('malformed JSON, malformed payloads, and mismatched IDs never enter cache',
     assert.equal(api.peekThread(10), undefined);
   }
   const api = client(async () => response({ hits: [{ objectID: 'bad' }] }));
-  await assert.rejects(api.feed('top'));
-  assert.equal(api.peekFeed('top'), undefined);
+  await assert.rejects(api.feed('new'));
+  assert.equal(api.peekFeed('new'), undefined);
 });
 
 test('empty feeds and zero-comment threads are complete cached results', async () => {
   let requests = 0;
   const api = client(async url => { requests++; return response(url.includes('/items/') ? item(12) : { hits: [] }); });
-  assert.deepEqual(await api.feed('top'), []);
+  assert.deepEqual(await api.feed('new'), []);
   assert.deepEqual((await api.thread(12)).children, []);
-  await api.feed('top');
+  await api.feed('new');
   await api.thread(12);
   assert.equal(requests, 2);
 });
@@ -205,5 +206,109 @@ test('invalid routes are rejected before any request', async () => {
   const api = client(() => { throw new Error('should not fetch'); });
   for (const id of [0, -1, 'bad', null, 1.5, Number.MAX_SAFE_INTEGER + 1]) await assert.rejects(api.thread(id), /Invalid item ID/);
   await assert.rejects(api.feed('unknown'), /Invalid feed/);
-  await assert.rejects(api.feed('top', -1), /Invalid feed/);
+  await assert.rejects(api.feed('new', -1), /Invalid feed/);
+});
+
+function rankedIDs(url) {
+  return [...(new URL(url).searchParams.get('tags') || '').matchAll(/story_(\d+)/g)].map(match => Number(match[1]));
+}
+
+test('Top pages through the full ranked list and preserves order from unordered batch results', async () => {
+  const ids = Array.from({ length: 95 }, (_, i) => 7000 + i);
+  let rankings = 0;
+  let batches = 0;
+  const api = client(async url => {
+    if (url.endsWith('/topstories.json')) { rankings++; return response(ids); }
+    batches++;
+    assert.ok(!url.includes('front_page'));
+    return response({ hits: rankedIDs(url).reverse().map(hit) });
+  });
+  for (let page = 0; page < 4; page++) {
+    const result = await api.feedPage('top', page);
+    assert.deepEqual(result.stories.map(story => story.id), ids.slice(page * 30, (page + 1) * 30));
+    assert.equal(result.hasMore, page < 3);
+  }
+  assert.deepEqual(await api.feedPage('top', 4), { stories: [], hasMore: false });
+  assert.equal(rankings, 1);
+  assert.equal(batches, 4);
+});
+
+test('Top cache survives reload without refetching the ranking or story summaries', async () => {
+  const disk = storage();
+  let requests = 0;
+  const fetch = async url => {
+    requests++;
+    return response(url.endsWith('/topstories.json') ? [8001, 8002] : { hits: rankedIDs(url).map(hit) });
+  };
+  const api = client(fetch, { storage: disk });
+  await api.feedPage('top');
+  const reloaded = client(() => { throw new Error('must not fetch'); }, { storage: disk });
+  assert.equal(reloaded.peekFeedPage('top').stories.length, 2);
+  assert.equal((await reloaded.feedPage('top')).hasMore, false);
+  assert.equal(requests, 2);
+});
+
+test('Top resolves index lag with bounded official API requests and does not mistake deleted items for the end', async () => {
+  const ids = Array.from({ length: 61 }, (_, i) => 9000 + i);
+  let active = 0;
+  let maximum = 0;
+  const api = client(async url => {
+    if (url.endsWith('/topstories.json')) return response(ids);
+    if (url.includes('/api/v1/search?')) return response({ hits: rankedIDs(url).filter(id => id % 2).map(hit) });
+    active++;
+    maximum = Math.max(maximum, active);
+    await tick();
+    active--;
+    const id = Number(url.match(/\/item\/(\d+)\.json/)[1]);
+    return response(id === 9000 ? { id, deleted: true } : { id, title: `Story ${id}`, by: 'bob', score: 12, descendants: 3 });
+  });
+  const first = await api.feedPage('top', 0);
+  assert.equal(first.stories.length, 29);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual(first.stories.map(story => story.id), ids.slice(1, 30));
+  assert.ok(maximum <= 6);
+  assert.equal((await api.feedPage('top', 1)).stories.length, 30);
+  assert.equal((await api.feedPage('top', 2)).hasMore, false);
+});
+
+test('Top keeps a stable ranking across pages and invalidates page caches when explicitly refreshed', async () => {
+  let ids = Array.from({ length: 60 }, (_, i) => 10000 + i);
+  const old = [...ids];
+  let rankings = 0;
+  let time = 1000;
+  const api = client(async url => {
+    if (url.endsWith('/topstories.json')) { rankings++; return response(ids); }
+    return response({ hits: rankedIDs(url).map(hit) });
+  }, { now: () => time });
+  await api.feedPage('top', 0);
+  ids = Array.from({ length: 60 }, (_, i) => 11000 + i);
+  time += 120000;
+  assert.deepEqual((await api.feedPage('top', 1)).stories.map(story => story.id), old.slice(30));
+  assert.equal(rankings, 1);
+  await api.feedPage('top', 0, { force: true });
+  assert.deepEqual((await api.feedPage('top', 1)).stories.map(story => story.id), ids.slice(30));
+  assert.equal(rankings, 2);
+});
+
+test('a failed Top summary lookup can retry without caching an incomplete page', async () => {
+  let fail = true;
+  const api = client(async url => {
+    if (url.endsWith('/topstories.json')) return response([12001, 12002]);
+    if (url.includes('/api/v1/search?')) return response({ hits: [hit(12001)] });
+    if (fail) throw new Error('item unavailable');
+    return response({ id: 12002, title: 'Recovered', by: 'bob' });
+  });
+  await assert.rejects(api.feedPage('top'), /item unavailable/);
+  assert.equal(api.peekFeedPage('top'), undefined);
+  fail = false;
+  assert.equal((await api.feedPage('top')).stories.length, 2);
+});
+
+test('feeds respect API page metadata for partial pages and exact-size final pages', async () => {
+  const api = client(async url => {
+    const page = Number(new URL(url).searchParams.get('page'));
+    return response({ hits: Array.from({ length: page ? 30 : 12 }, (_, i) => hit(13000 + page * 30 + i)), nbPages: 2 });
+  });
+  assert.equal((await api.feedPage('new', 0)).hasMore, true);
+  assert.equal((await api.feedPage('new', 1)).hasMore, false);
 });
