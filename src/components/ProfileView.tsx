@@ -1,5 +1,5 @@
 import { sanitizeHTML } from '../lib/sanitize';
-import { createSignal, For, Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import { useApp } from '../context';
 import { timeAgo } from '../lib/format';
 import type { ProfileTab, Story, UserProfile } from '../types';
@@ -8,19 +8,7 @@ import { ExternalIcon } from './Icons';
 import { StoryCard } from './StoryCard';
 
 function ProfileCard(props: { user: UserProfile }) {
-  const app = useApp();
-  const [editing, setEditing] = createSignal(false);
-  const [bio, setBio] = createSignal('');
   const karma = () => Number(props.user.karma || 0).toLocaleString();
-  const edit = () => {
-    setBio(props.user.about);
-    setEditing(true);
-    queueMicrotask(() => document.getElementById('profile-bio-input')?.focus());
-  };
-  const save = () => {
-    app.saveBio(bio());
-    setEditing(false);
-  };
   return (
     <>
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-gray-100 dark:border-gray-800">
@@ -33,11 +21,6 @@ function ProfileCard(props: { user: UserProfile }) {
               <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 leading-none">
                 {props.user.id}
               </h1>
-              <Show when={app.isOwnProfile()}>
-                <span class="bg-hn/15 text-hn border border-hn/30 text-xs px-2 py-0.5 rounded-full font-semibold">
-                  You (Local)
-                </span>
-              </Show>
             </div>
             <div class="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-3 mt-1.5 flex-wrap">
               <span class="flex items-center gap-1 font-medium text-hn dark:text-hn">
@@ -68,15 +51,6 @@ function ProfileCard(props: { user: UserProfile }) {
             <span>HN Profile</span>
             <ExternalIcon />
           </a>
-          <Show when={app.isOwnProfile()}>
-            <button
-              type="button"
-              onClick={app.openAccount}
-              class="text-xs bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-1.5 transition-colors font-medium"
-            >
-              Account
-            </button>
-          </Show>
         </div>
       </div>
       <div class="mt-4">
@@ -84,62 +58,19 @@ function ProfileCard(props: { user: UserProfile }) {
           <h2 class="text-xs uppercase tracking-wider font-semibold text-gray-400 dark:text-gray-500">
             About
           </h2>
-          <Show when={app.isOwnProfile() && !editing()}>
-            <button
-              type="button"
-              id="btn-toggle-edit-bio"
-              onClick={edit}
-              class="text-xs text-hn hover:underline font-medium cursor-pointer"
-            >
-              Edit bio
-            </button>
-          </Show>
         </div>
         <div
           id="profile-bio-display"
           class="comment-text text-sm sm:text-base text-gray-700 dark:text-gray-300 leading-relaxed break-words"
-          classList={{ hidden: editing() }}
           innerHTML={
             props.user.about
               ? sanitizeHTML(props.user.about)
               : '<p class="text-gray-400 dark:text-gray-500 italic text-sm">No bio provided.</p>'
           }
         />
-        <Show when={app.isOwnProfile()}>
-          <div
-            id="profile-bio-editor"
-            class="mt-2"
-            classList={{ hidden: !editing() }}
-          >
-            <textarea
-              id="profile-bio-input"
-              rows={4}
-              value={bio()}
-              onInput={(event) => setBio(event.currentTarget.value)}
-              class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2.5 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-hn transition-all"
-              placeholder="Tell the Hacker News community about yourself..."
-            />
-            <div class="mt-2 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditing(false)}
-                class="px-3 py-1 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={save}
-                class="px-3.5 py-1 bg-hn text-black font-semibold rounded text-sm hover:opacity-90 transition-opacity"
-              >
-                Save Bio
-              </button>
-            </div>
-          </div>
-        </Show>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-gray-100 dark:border-gray-800 text-center">
-        <For each={['Karma', 'Submissions', 'Saved', 'Upvoted']}>
+      <div class="grid grid-cols-2 gap-3 mt-5 pt-4 border-t border-gray-100 dark:border-gray-800 text-center">
+        <For each={['Karma', 'Submissions']}>
           {(label, index) => (
             <div class="bg-gray-50 dark:bg-gray-800/40 rounded-lg p-2.5 border border-gray-100 dark:border-gray-800/80">
               <div class="text-lg font-bold text-gray-900 dark:text-gray-100">
@@ -149,8 +80,6 @@ function ProfileCard(props: { user: UserProfile }) {
                     props.user.submittedCount === null
                       ? '—'
                       : Number(props.user.submittedCount).toLocaleString(),
-                    app.isOwnProfile() ? app.saved().length : '—',
-                    app.isOwnProfile() ? app.upvotes().size : '—',
                   ][index()]
                 }
               </div>
@@ -212,9 +141,8 @@ function ProfileComment(props: { comment: Story }) {
 }
 export function ProfileView() {
   const app = useApp();
-  const tabs: ProfileTab[] = ['submissions', 'comments', 'saved', 'upvoted'];
-  const items = () =>
-    app.profileTab() === 'saved' ? app.saved() : app.profileItems();
+  const tabs: ProfileTab[] = ['submissions', 'comments'];
+  const items = () => app.profileItems();
   return (
     <div
       id="view-profile"
@@ -251,10 +179,6 @@ export function ProfileView() {
               aria-selected={app.profileTab() === tab}
               aria-controls="profile-tabpanel"
               class={`profile-tab py-2 px-3 sm:px-4 transition-all cursor-pointer ${app.profileTab() === tab ? 'text-hn border-b-2 border-hn font-bold' : 'text-gray-500 hover:text-gray-900 dark:hover:text-gray-200 border-b-2 border-transparent'}`}
-              classList={{
-                hidden:
-                  !app.isOwnProfile() && (tab === 'saved' || tab === 'upvoted'),
-              }}
             >
               {tab[0].toUpperCase() + tab.slice(1)}
             </button>
@@ -282,9 +206,7 @@ export function ProfileView() {
                     <div class="py-12 text-center text-gray-500">
                       {app.profileTab() === 'comments'
                         ? 'No comments found.'
-                        : app.profileTab() === 'upvoted'
-                          ? 'No upvoted stories yet.'
-                          : 'No stories found.'}
+                        : 'No stories found.'}
                     </div>
                   </Show>
                 }

@@ -3,27 +3,11 @@ import { useApp } from '../context';
 import type { Story } from '../types';
 import { ArrowIcon, BookmarkIcon } from './Icons';
 
-export function UpvoteButton(props: {
-  id: number;
-  label: string;
-  size?: number;
-  class?: string;
-}) {
-  const app = useApp();
+export function UpvoteIcon(props: { size?: number; class?: string }) {
   return (
-    <button
-      type="button"
-      class={`upvote-btn text-gray-400 hover:text-hn cursor-pointer ${props.class || ''}`}
-      classList={{
-        'text-hn': app.upvotes().has(props.id),
-        upvoted: app.upvotes().has(props.id),
-      }}
-      aria-label={props.label}
-      aria-pressed={app.upvotes().has(props.id)}
-      onClick={() => app.toggleUp(props.id)}
-    >
+    <span class={`score-indicator inline-flex text-gray-400 cursor-default ${props.class || ''}`} aria-hidden="true">
       <ArrowIcon size={props.size || 14} />
-    </button>
+    </span>
   );
 }
 export function SaveButton(props: { story: Story; large?: boolean }) {

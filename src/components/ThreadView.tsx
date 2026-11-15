@@ -10,21 +10,18 @@ import {
 import { useApp } from '../context';
 import { domain, safeURL, timeAgo } from '../lib/format';
 import type { HNComment, Story } from '../types';
-import { Notice, SaveButton, ThreadSkeleton, UpvoteButton } from './Common';
+import { Notice, SaveButton, ThreadSkeleton, UpvoteIcon } from './Common';
 import { CommentIcon } from './Icons';
 import { focusItem } from '../keyboard';
 
 function ThreadHeader(props: { story: Story }) {
-  const app = useApp();
   const url = () => safeURL(props.story.url);
   const hostname = () => props.story.domain || domain(url());
   return (
     <>
       <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
         <div class="pt-0.5">
-          <UpvoteButton
-            id={props.story.id}
-            label={`Upvote story: ${props.story.title}`}
+          <UpvoteIcon
             size={22}
             class="p-1"
           />
@@ -54,8 +51,7 @@ function ThreadHeader(props: { story: Story }) {
         <div />
         <div class="text-[15px] text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-4 gap-y-2 items-center">
           <span class="font-medium text-hn dark:text-hn story-points">
-            {(props.story.points || 0) +
-              (app.upvotes().has(props.story.id) ? 1 : 0)}{' '}
+            {props.story.points || 0}{' '}
             points
           </span>
           <span>
@@ -73,6 +69,14 @@ function ThreadHeader(props: { story: Story }) {
             <CommentIcon class="w-4 h-4" />
             <span>{props.story.num_comments || 0} comments</span>
           </span>
+          <a
+            href={`https://news.ycombinator.com/item?id=${props.story.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-semibold text-hn hover:underline"
+          >
+            Comment on Hacker News ↗
+          </a>
         </div>
       </div>
       <Show when={props.story.text}>
@@ -116,12 +120,10 @@ function CommentNode(props: {
           class="chead flex items-center gap-2 cursor-pointer py-1.5 select-none hover:bg-gray-100 dark:hover:bg-gray-800/50 rounded px-2 -ml-2 transition-colors"
           classList={{ 'opacity-75': folded() }}
           onClick={(event) => {
-            if (!(event.target as Element).closest('a,button')) toggle();
+            if (!(event.target as Element).closest('a,button,.score-indicator')) toggle();
           }}
         >
-          <UpvoteButton
-            id={props.comment.id}
-            label={`Upvote comment by ${props.comment.author}`}
+          <UpvoteIcon
             size={12}
             class="p-1 -ml-1"
           />
@@ -247,27 +249,13 @@ function CommentTree(props: { comments: HNComment[] }) {
 }
 export function ThreadView() {
   const app = useApp();
-  const [draft, setDraft] = createSignal('');
-  const comments = createMemo(() => [
-    ...(app.localComments()[app.thread()?.id || 0] || []),
-    ...(app.thread()?.children || []),
-  ]);
+  const comments = () => app.thread()?.children || [];
   const pending = () =>
     app.threadLoading() && !app.thread()?.children && comments().length === 0;
   const requestedId = () => {
     const route = app.route();
     return route.kind === 'item' ? route.id : app.thread()?.id;
   };
-  const submit = () => {
-    if (draft().trim() && app.thread()) {
-      app.submitComment(draft());
-      setDraft('');
-    }
-  };
-  createEffect(() => {
-    requestedId();
-    setDraft('');
-  });
   return (
     <div
       id="view-thread"
@@ -289,36 +277,6 @@ export function ThreadView() {
         >
           {(story) => <ThreadHeader story={story()} />}
         </Show>
-      </div>
-      <div class="bg-white dark:bg-darksurface rounded-lg p-4 sm:p-6 shadow-sm border border-gray-200 dark:border-gray-800 -mt-2">
-        <label
-          for="new-comment-text"
-          class="block text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2"
-        >
-          Leave a comment
-        </label>
-        <div class="ml-0 sm:ml-11">
-          <textarea
-            id="new-comment-text"
-            name="comment"
-            class="w-full sm:w-3/4 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-3 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-hn focus:border-transparent transition-all"
-            rows={4}
-            placeholder="Add a comment..."
-            value={draft()}
-            onInput={(event) => setDraft(event.currentTarget.value)}
-          />
-          <div class="mt-2">
-            <button
-              id="btn-add-comment"
-              type="button"
-              disabled={!app.thread()}
-              class="bg-gray-800 dark:bg-gray-200 hover:bg-hn dark:hover:bg-hn text-white dark:text-black font-semibold py-1.5 px-4 rounded transition-colors text-sm"
-              onClick={submit}
-            >
-              Add Comment
-            </button>
-          </div>
-        </div>
       </div>
       <div id="comment-tree" class="space-y-4" aria-busy={app.threadLoading()}>
         <Show

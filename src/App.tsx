@@ -11,7 +11,7 @@ import { createAppModel } from './model';
 import { installKeyboard } from './keyboard';
 import { Header } from './components/Header';
 import { FeedView } from './components/FeedView';
-import { AccountDialog, HelpDialog } from './components/Dialogs';
+import { HelpDialog } from './components/Dialogs';
 import type { Feed } from './types';
 
 declare global {
@@ -24,8 +24,6 @@ declare global {
       goBack: () => void;
       setDensity: (value: string) => void;
       toggleShortcutsModal: (value?: boolean) => void;
-      openLoginModal: () => void;
-      closeLoginModal: () => void;
     };
   }
 }
@@ -42,13 +40,11 @@ export default function App() {
       navigateToFeed: app.navigateToFeed,
       loadMoreStories: app.loadMoreStories,
       openThread: (id: number) => app.go('#/item/' + id),
-      openProfile: (name = app.username()) =>
+      openProfile: (name = 'you') =>
         app.go('#/user/' + encodeURIComponent(name)),
       goBack: app.goBack,
       setDensity: app.setDensity,
       toggleShortcutsModal: app.toggleHelp,
-      openLoginModal: app.openAccount,
-      closeLoginModal: app.closeAccount,
     };
     window.HNApp = bridge;
     onCleanup(() => {
@@ -114,7 +110,6 @@ export default function App() {
         </button>
       </main>
       <HelpDialog />
-      <AccountDialog />
     </AppContext.Provider>
   );
 }

@@ -2,7 +2,7 @@ import { Show } from 'solid-js';
 import { useApp } from '../context';
 import { domain, plainText, safeURL, timeAgo } from '../lib/format';
 import type { Story } from '../types';
-import { SaveButton, UpvoteButton } from './Common';
+import { SaveButton, UpvoteIcon } from './Common';
 import { CommentIcon } from './Icons';
 
 export function StoryCard(props: {
@@ -43,9 +43,7 @@ export function StoryCard(props: {
           <div class="text-gray-500 dark:text-gray-400 font-medium min-w-[1.5rem] text-right mt-0.5">
             {props.rank}.
           </div>
-          <UpvoteButton
-            id={story().id}
-            label={`Upvote story: ${story().title}`}
+          <UpvoteIcon
             class="p-1.5 -ml-1"
           />
           <div class="flex-1 min-w-0 flex flex-col justify-between">
@@ -102,8 +100,7 @@ export function StoryCard(props: {
             <div class="flex justify-between items-center w-full mt-1 sm:mt-0.5">
               <div class="text-sm text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 gap-y-1 items-center">
                 <span class="font-medium text-hn dark:text-hn story-points">
-                  {(story().points || 0) +
-                    (app.upvotes().has(story().id) ? 1 : 0)}{' '}
+                  {story().points || 0}{' '}
                   points
                 </span>
                 <span class="hidden sm:inline px-1 text-gray-300 dark:text-gray-700">

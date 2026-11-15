@@ -440,14 +440,15 @@ test('overlapping pages cannot cause an automatic fetching loop', async t => {
   assert.deepEqual(pages, [0, 1, 2]);
 });
 
-test('Solid updates votes and saved stories without losing keyboard selection', async t => {
+test('score indicators are static and saved stories retain keyboard selection', async t => {
   const page = await setup(t, (_url, route) => json(route, { hits: [hit(3001), hit(3002)] }));
   await page.goto(origin + '/#/new');
   await feedReady(page, 3001);
   await page.keyboard.press('j');
+  await page.locator('article[data-id="3001"] .score-indicator').click();
   await page.keyboard.press('Shift+U');
-  assert.equal(await page.locator('article[data-id="3001"] .upvote-btn').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('article[data-id="3001"] .story-points').textContent(), '11 points');
+  assert.equal(await page.locator('article[data-id="3001"] .story-points').textContent(), '10 points');
+  assert.equal(await page.locator('article[data-id="3001"] .score-indicator').getAttribute('aria-hidden'), 'true');
   assert.equal(await page.locator('.vim-focused').getAttribute('data-id'), '3001');
   await page.keyboard.press('Shift+S');
   assert.equal(await page.locator('article[data-id="3001"] .save-btn').getAttribute('aria-pressed'), 'true');
@@ -458,9 +459,35 @@ test('Solid updates votes and saved stories without losing keyboard selection', 
   assert.equal(await page.locator('#feed-items article').count(), 1);
   await page.reload();
   await feedReady(page, 3001);
-  assert.equal(await page.locator('article[data-id="3001"] .upvote-btn').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('article[data-id="3001"] .story-points').textContent(), '10 points');
   await page.locator('article[data-id="3001"] .save-btn').click();
   await page.getByText('No saved stories yet').waitFor();
+});
+
+test('returning to a feed restores loaded pages and scroll position', async t => {
+  const pages = [];
+  const page = await setup(t, (url, route) => {
+    if (url.pathname.includes('/items/')) return json(route, item(3001));
+    const number = Number(url.searchParams.get('page') || 0);
+    pages.push(number);
+    return json(route, { hits: Array.from({ length: number ? 10 : 30 }, (_, i) => hit(3001 + number * 30 + i)), nbPages: 2 });
+  });
+  await page.setViewportSize({ width: 1000, height: 500 });
+  await page.goto(origin + '/#/new');
+  await feedReady(page, 3001);
+  await page.getByRole('button', { name: 'Load more stories' }).click();
+  await feedReady(page, 3040);
+  await scrollFeed(page, 0.4);
+  const position = await page.evaluate(() => scrollY);
+  await page.evaluate(() => { location.hash = '#/item/3001'; });
+  await threadReady(page, 3001);
+  await page.goBack();
+  await feedReady(page, 3040);
+  await page.waitForFunction(y => Math.abs(scrollY - y) < 5, position);
+  assert.deepEqual(pages, [0, 1]);
+  await scrollFeed(page, 0.8);
+  assert.equal(await page.locator('#feed-items article').count(), 40);
+  assert.deepEqual(pages, [0, 1]);
 });
 
 test('hiding, undo, help, density, and shortcut dismissal retain their behavior', async t => {
@@ -485,7 +512,7 @@ test('hiding, undo, help, density, and shortcut dismissal retain their behavior'
   assert.equal(await page.locator('#shortcuts-chip').isVisible(), false);
 });
 
-test('local comment submission, folding, parent navigation, and context anchors work', async t => {
+test('read-only comments support folding, parent navigation, and context anchors', async t => {
   const page = await setup(t, (_url, route) => json(route, item(3201, [comment(3202, [comment(3203)])])));
   await page.goto(origin + '/#/item/3201');
   await threadReady(page, 3201);
@@ -494,38 +521,34 @@ test('local comment submission, folding, parent navigation, and context anchors 
   assert.equal(await page.locator('.vim-focused').getAttribute('data-id'), '3202');
   await page.keyboard.press('z');
   assert.equal(await page.locator('#c3202 > .chead .toggle-indicator').getAttribute('aria-expanded'), 'false');
-  await page.locator('#new-comment-text').fill('A local comment <script>alert(1)</script>');
-  await page.getByRole('button', { name: 'Add Comment', exact: true }).click();
-  await page.getByText('A local comment <script>alert(1)</script>', { exact: true }).waitFor();
+  assert.equal(await page.locator('#new-comment-text').count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Add Comment' }).count(), 0);
+  const commentLink = page.getByRole('link', { name: 'Comment on Hacker News' });
+  assert.equal(await commentLink.getAttribute('href'), 'https://news.ycombinator.com/item?id=3201');
+  assert.equal(await commentLink.getAttribute('target'), '_blank');
+  await page.locator('#c3202 > .chead .score-indicator').click();
   assert.equal(await page.locator('#c3202 > .chead .toggle-indicator').getAttribute('aria-expanded'), 'false');
-  assert.equal(await page.locator('#new-comment-text').inputValue(), '');
   await page.reload();
   await threadReady(page, 3201);
-  await page.getByText('A local comment <script>alert(1)</script>', { exact: true }).waitFor();
   await page.evaluate(() => { location.hash = '#/item/3201#c3203'; });
   await page.waitForFunction(() => document.querySelector('.vim-focused')?.dataset.id === '3203');
 });
 
-test('profile tabs, local account settings, and bio editing work with Solid state', async t => {
+test('profiles show read-only activity without account controls', async t => {
   const page = await setup(t, (url, route) => {
     const tags = url.searchParams.get('tags') || '';
     if (tags.includes('author_')) return json(route, { hits: tags.startsWith('comment') ? [{ ...hit(3302), comment_text: '<p>A profile comment</p>', story_id: 3301, story_title: 'Profile story' }] : [hit(3301)] });
     return json(route, { hits: [hit(3301)] });
   });
-  await page.route('https://hacker-news.firebaseio.com/v0/user/**', route => json(route, { id: 'reader', karma: 10, created: 1200000000, about: '' }));
   await page.goto(origin + '/#/user/you');
   await page.getByRole('heading', { name: 'you', exact: true }).waitFor();
   await page.locator('#profile-items article').waitFor();
   await page.getByRole('tab', { name: 'Comments', exact: true }).click();
   await page.getByText('A profile comment', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Edit bio', exact: true }).click();
-  await page.locator('#profile-bio-input').fill('My local bio');
-  await page.getByRole('button', { name: 'Save Bio', exact: true }).click();
-  await page.getByText('My local bio', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'login', exact: true }).click();
-  await page.locator('#login-username').fill('reader');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('hn_username'))), 'reader');
+  assert.equal(await page.getByRole('button', { name: 'Edit bio' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'login' }).count(), 0);
+  assert.equal(await page.getByRole('tab', { name: 'Upvoted' }).count(), 0);
+
 });
 
 test('a slow profile tab cannot overwrite a newer tab', async t => {
@@ -565,23 +588,13 @@ test('untrusted text, HTML, and story URLs cannot inject script into Solid compo
   assert.equal(await page.evaluate(() => window.injected), undefined);
 });
 
-test('enabled controls use pointer cursors while disabled controls and text inputs do not', async t => {
-  const started = gate();
-  const finish = gate();
-  const page = await setup(t, async (url, route) => {
-    if (url.pathname.includes('/items/')) { started.resolve(); await finish.promise; return json(route, item(Number(url.pathname.split('/').at(-1)))); }
-    return json(route, { hits: [hit(3601)] });
-  });
+test('clickable controls use pointer cursors and score indicators do not', async t => {
+  const page = await setup(t, (_url, route) => json(route, { hits: [hit(3601)] }));
   await page.goto(origin + '/#/new');
   await feedReady(page, 3601);
   assert.equal(await page.locator('.story-link').evaluate(el => getComputedStyle(el).cursor), 'pointer');
   assert.equal(await page.locator('.hide-btn').evaluate(el => getComputedStyle(el).cursor), 'pointer');
-  await page.evaluate(() => { location.hash = '#/item/3602'; });
-  await started.promise;
-  assert.equal(await page.locator('#btn-add-comment').isDisabled(), true);
-  assert.equal(await page.locator('#btn-add-comment').evaluate(el => getComputedStyle(el).cursor), 'default');
-  assert.equal(await page.locator('#new-comment-text').evaluate(el => getComputedStyle(el).cursor), 'text');
-  finish.resolve();
+  assert.equal(await page.locator('.score-indicator').first().evaluate(el => getComputedStyle(el).cursor), 'default');
 });
 
 function batchStoryIDs(url) {
