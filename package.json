@@ -1,16 +1,32 @@
 {
   "name": "hackernews-redesign",
   "version": "1.0.0",
-  "description": "Production-ready, accessible, high-performance Hacker News client",
+  "description": "Hacker News client built with SolidJS and TypeScript for Cloudflare Pages",
   "scripts": {
+    "dev": "vite",
+    "start": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.js",
-    "test:browser": "node --test tests/browser.cjs",
-    "build:css": "tailwindcss -i input.css -o style.css --minify",
-    "watch:css": "tailwindcss -i input.css -o style.css --watch",
-    "start": "npx serve ."
+    "test:browser": "npm run build && node --test tests/browser.cjs",
+    "test:browser:dev": "HN_TEST_MODE=dev node --test tests/browser.cjs"
   },
   "devDependencies": {
+    "@types/node": "^26.6.6",
+    "autoprefixer": "^10.6.2",
     "playwright": "^1.64.1",
-    "tailwindcss": "^3.4.19"
+    "postcss": "^8.5.32",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.6",
+    "vite-plugin-solid": "^2.11.15"
+  },
+  "dependencies": {
+    "dompurify": "^3.4.17",
+    "solid-js": "^1.9.18"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

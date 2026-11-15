@@ -226,3 +226,12 @@ body[data-density="comfortable"] .comment-body {
   margin: 0.5rem 0;
   opacity: 0.85;
 }
+
+/* Enabled controls advertise their click action; disabled controls do not. */
+:is(a[href], button, summary, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], label[for], input[type="checkbox"], input[type="radio"]):not(:disabled):not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+button:disabled,
+[aria-disabled="true"] {
+  cursor: default;
+}
