@@ -44,6 +44,14 @@ export function createAppModel() {
   const [announcement, announce] = createSignal('');
   const summaries = new Map<number, Story>();
   const undoTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  const feedSessions = new Map<Feed, {
+    stories: Story[];
+    page: number;
+    hasMore: boolean;
+    scrollY: number;
+    error: string;
+    autoPaused: boolean;
+  }>();
   let version = 0;
   let routed = 0;
   let autoPaused = false;
@@ -122,6 +130,13 @@ export function createAppModel() {
     });
   }
   function begin(next: Route) {
+    const previous = route();
+    if (routed > 0 && previous.kind === 'feed' && (stories().length || previous.feed === 'saved' || (!feedLoading() && !feedError()))) {
+      feedSessions.set(previous.feed, {
+        stories: stories(), page: page(), hasMore: hasMore(), scrollY,
+        error: feedError(), autoPaused,
+      });
+    }
     const token = ++version;
     routed++;
     batch(() => {
@@ -144,6 +159,22 @@ export function createAppModel() {
     force = false,
   ) {
     const token = begin({ kind: 'feed', feed });
+    const session = !force && initialPage === 0 ? feedSessions.get(feed) : undefined;
+    if (session) {
+      batch(() => {
+        setStories(session.stories);
+        setPage(session.page);
+        setHasMore(session.hasMore);
+        setFeedError(session.error);
+      });
+      autoPaused = session.autoPaused;
+      document.title = feed === 'top' ? 'Hacker News' : `${feed[0].toUpperCase()}${feed.slice(1)} | Hacker News`;
+      requestAnimationFrame(() => {
+        if (token === version && !disposed)
+          scrollTo({ top: session.scrollY, behavior: 'instant' });
+      });
+      return;
+    }
     setPage(initialPage);
     autoPaused = false;
     document.title =

@@ -464,6 +464,32 @@ test('score indicators are static and saved stories retain keyboard selection', 
   await page.getByText('No saved stories yet').waitFor();
 });
 
+test('returning to a feed restores loaded pages and scroll position', async t => {
+  const pages = [];
+  const page = await setup(t, (url, route) => {
+    if (url.pathname.includes('/items/')) return json(route, item(3001));
+    const number = Number(url.searchParams.get('page') || 0);
+    pages.push(number);
+    return json(route, { hits: Array.from({ length: number ? 10 : 30 }, (_, i) => hit(3001 + number * 30 + i)), nbPages: 2 });
+  });
+  await page.setViewportSize({ width: 1000, height: 500 });
+  await page.goto(origin + '/#/new');
+  await feedReady(page, 3001);
+  await page.getByRole('button', { name: 'Load more stories' }).click();
+  await feedReady(page, 3040);
+  await scrollFeed(page, 0.4);
+  const position = await page.evaluate(() => scrollY);
+  await page.evaluate(() => { location.hash = '#/item/3001'; });
+  await threadReady(page, 3001);
+  await page.goBack();
+  await feedReady(page, 3040);
+  await page.waitForFunction(y => Math.abs(scrollY - y) < 5, position);
+  assert.deepEqual(pages, [0, 1]);
+  await scrollFeed(page, 0.8);
+  assert.equal(await page.locator('#feed-items article').count(), 40);
+  assert.deepEqual(pages, [0, 1]);
+});
+
 test('hiding, undo, help, density, and shortcut dismissal retain their behavior', async t => {
   const page = await setup(t, (_url, route) => json(route, { hits: [hit(3101), hit(3102)] }));
   await page.goto(origin + '/#/new');
