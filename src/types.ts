@@ -43,7 +43,7 @@ export const FEEDS = [
   'saved',
 ] as const;
 export type Feed = (typeof FEEDS)[number];
-export type ProfileTab = 'submissions' | 'comments' | 'saved' | 'upvoted';
+export type ProfileTab = 'submissions' | 'comments';
 export type Route =
   | { kind: 'feed'; feed: Feed }
   | { kind: 'item'; id: number; anchor?: string }

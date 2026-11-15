@@ -81,7 +81,7 @@ Both use headless Google Chrome. Install Chrome, or install Playwright Chromium 
 
 Thread and profile components load on demand. Comments render in small batches
 between frames. User-supplied HTML is sanitized with DOMPurify before insertion.
-Upvotes, comments, accounts and bio edits are browser-local features; they do not
+Saved stories and display preferences are browser-local features; they do not
 submit changes to Hacker News.
 
 [Solid on Cloudflare Pages](https://docs.solidjs.com/guides/deployment-options/cloudflare)

@@ -236,13 +236,6 @@ export function Header() {
                 </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={app.openAccount}
-              class="hover:text-white transition-colors ml-2 font-semibold"
-            >
-              login
-            </button>
           </div>
         </div>
       </div>

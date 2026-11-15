@@ -1,11 +1,10 @@
 import { batch, createMemo, createSignal } from 'solid-js';
 import { api } from './lib/api';
-import { escapeHTML, reducedMotion } from './lib/format';
+import { reducedMotion } from './lib/format';
 import { parseRoute } from './lib/route';
 import { read, readString, write, writeString } from './lib/storage';
 import type {
   Feed,
-  HNComment,
   ProfileTab,
   Route,
   Story,
@@ -28,9 +27,6 @@ export function createAppModel() {
   const [profileError, setProfileError] = createSignal('');
   const [profileMore, setProfileMore] = createSignal(false);
   const [profilePage, setProfilePage] = createSignal(0);
-  const [upvotes, setUpvotes] = createSignal(
-    new Set(read<number[]>('ups', [])),
-  );
   const [saved, setSaved] = createSignal(read<Story[]>('saved', []));
   const [hidden, setHidden] = createSignal(
     new Set(read<number[]>('hidden', [])),
@@ -38,12 +34,6 @@ export function createAppModel() {
   const [undoable, setUndoable] = createSignal(new Set<number>());
   const [lastHidden, setLastHidden] = createSignal<number>();
   const [collapsed, setCollapsed] = createSignal(new Set<number>());
-  const [localComments, setLocalComments] = createSignal<
-    Record<string, HNComment[]>
-  >({});
-  const [username, setUsernameSignal] = createSignal(
-    read<string>('hn_username', 'you'),
-  );
   const [density, setDensitySignal] = createSignal(
     readString('hn_density', 'comfortable'),
   );
@@ -68,12 +58,6 @@ export function createAppModel() {
     const value = route();
     return value.kind === 'profile' ? value.tab : 'submissions';
   });
-  const isOwnProfile = createMemo(
-    () =>
-      !!profile() &&
-      (profile()!.isLocal ||
-        profile()!.id.toLowerCase() === username().toLowerCase()),
-  );
   const feedStories = createMemo(() =>
     activeFeed() === 'saved' ? saved() : stories(),
   );
@@ -250,10 +234,6 @@ export function createAppModel() {
     batch(() => {
       setThread(summary);
       setThreadLoading(true);
-      setLocalComments((previous) => ({
-        ...previous,
-        [id]: read<HNComment[]>('local_comments_' + id, []),
-      }));
     });
     document.title = summary
       ? `${summary.title} | Hacker News`
@@ -275,15 +255,6 @@ export function createAppModel() {
       if (token === version && !disposed) setThreadLoading(false);
     }
   }
-  function localKarma() {
-    return Math.max(
-      1,
-      1 +
-        read<HNComment[]>('user_local_comments', []).length * 5 +
-        upvotes().size * 2 +
-        saved().length,
-    );
-  }
   async function showProfileView(
     name: string,
     tab: ProfileTab = 'submissions',
@@ -299,27 +270,7 @@ export function createAppModel() {
       setProfilePage(0);
     });
     try {
-      let user: UserProfile;
-      if (name === 'you') {
-        user = {
-          id: name,
-          created: read<number>(
-            'user_created_' + name,
-            Math.floor(Date.now() / 1000) - 86400 * 30,
-          ),
-          karma: localKarma(),
-          about: read<string>('user_about_' + name, 'Local Hacker News user.'),
-          submittedCount: null,
-          isLocal: true,
-        };
-      } else {
-        user = await api.user(name, { force });
-        if (name.toLowerCase() === username().toLowerCase())
-          user = {
-            ...user,
-            about: read<string>('user_about_' + name, user.about),
-          };
-      }
+      const user = await api.user(name, { force });
       if (token !== version || disposed) return;
       setProfile(user);
       await loadProfilePage(0, token, force);
@@ -336,29 +287,13 @@ export function createAppModel() {
     const { username: name, tab } = current;
     let result: Story[];
     let more = false;
-    if (tab === 'saved') result = saved();
-    else if (tab === 'upvoted')
-      result = [...upvotes()].map(
-        (id) =>
-          getStory(id) || {
-            id,
-            title: `Story #${id}`,
-            points: 0,
-            num_comments: 0,
-            author: 'someone',
-          },
-      );
-    else {
-      result = await api.userActivity(
-        name,
-        tab === 'comments' ? 'comment' : 'story',
-        cursor,
-        { force },
-      );
-      more = result.length === 30;
-      if (tab === 'comments' && cursor === 0 && isOwnProfile())
-        result = [...read<Story[]>('user_local_comments', []), ...result];
-    }
+    result = await api.userActivity(
+      name,
+      tab === 'comments' ? 'comment' : 'story',
+      cursor,
+      { force },
+    );
+    more = result.length === 30;
     if (token !== version || disposed) return;
     remember(result);
     const seen = new Set((cursor ? profileItems() : []).map((item) => item.id));
@@ -394,7 +329,7 @@ export function createAppModel() {
       go(`#/user/${encodeURIComponent(current.username)}?tab=${tab}`);
   }
   function refresh(force = false) {
-    const target = parseRoute(location.hash, username());
+    const target = parseRoute(location.hash, 'you');
     if (target.kind === 'feed') return navigateToFeed(target.feed, 0, force);
     if (target.kind === 'item')
       return showThreadView(target.id, force, target.anchor);
@@ -408,21 +343,12 @@ export function createAppModel() {
     if (routed > 1) history.back();
     else go('#/top');
   }
-  function toggleUp(id: number) {
-    const next = new Set(upvotes());
-    next.has(id) ? next.delete(id) : next.add(id);
-    const limited = [...next].slice(-2000);
-    setUpvotes(new Set(limited));
-    write('ups', limited);
-  }
   function toggleSave(story: Story) {
     const next = saved().some((item) => item.id === story.id)
       ? saved().filter((item) => item.id !== story.id)
       : [{ ...story, children: undefined }, ...saved()];
     setSaved(next);
     write('saved', next);
-    if (route().kind === 'profile' && profileTab() === 'saved')
-      setProfileItems(next);
   }
   function hideStory(id: number) {
     const next = new Set(hidden());
@@ -468,54 +394,14 @@ export function createAppModel() {
       return value;
     });
   }
-  function submitComment(text: string) {
-    const story = thread();
-    if (!story || !text.trim()) return;
-    const comment: HNComment = {
-      id: Date.now(),
-      author: username(),
-      created_at_i: Math.floor(Date.now() / 1000),
-      text: `<p>${escapeHTML(text.trim())}</p>`,
-      children: [],
-    };
-    const next = [comment, ...(localComments()[story.id] || [])];
-    setLocalComments((previous) => ({ ...previous, [story.id]: next }));
-    write('local_comments_' + story.id, next);
-    write('user_local_comments', [
-      { ...comment, story_id: story.id, story_title: story.title },
-      ...read<Story[]>('user_local_comments', []),
-    ]);
-    announce('Comment added locally.');
-  }
   function setDensity(value: string) {
     const next = value === 'compact' ? value : 'comfortable';
     setDensitySignal(next);
     writeString('hn_density', next);
   }
-  function setUsername(value: string) {
-    const next = value.trim() || 'you';
-    setUsernameSignal(next);
-    write('hn_username', next);
-  }
   function dismissShortcuts() {
     setShortcutsDismissed(true);
     writeString('hn_dismiss_shortcuts_chip', 'true');
-  }
-  function saveBio(value: string) {
-    if (!isOwnProfile() || !profile()) return;
-    write('user_about_' + profile()!.id, value.trim());
-    setProfile((previous) => previous && { ...previous, about: value.trim() });
-    announce('Bio updated.');
-  }
-  function openAccount() {
-    (
-      document.getElementById('login-dialog') as HTMLDialogElement | null
-    )?.showModal();
-  }
-  function closeAccount() {
-    (
-      document.getElementById('login-dialog') as HTMLDialogElement | null
-    )?.close();
   }
   function toggleHelp(value = !help()) {
     setHelp(value);
@@ -575,14 +461,10 @@ export function createAppModel() {
     profileError,
     profileMore,
     profileTab,
-    isOwnProfile,
-    upvotes,
     saved,
     hidden,
     undoable,
     collapsed,
-    localComments,
-    username,
     density,
     help,
     shortcutsDismissed,
@@ -596,18 +478,12 @@ export function createAppModel() {
     refresh,
     go,
     goBack,
-    toggleUp,
     toggleSave,
     hideStory,
     undoHide,
     toggleComment,
-    submitComment,
     setDensity,
-    setUsername,
     dismissShortcuts,
-    saveBio,
-    openAccount,
-    closeAccount,
     toggleHelp,
     prefetchThread,
     getStory,

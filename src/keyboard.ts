@@ -10,15 +10,14 @@ export const HELP = [
   ['o', 'Open story link'],
   ['p', 'Jump to parent comment'],
   ['z', 'Fold / unfold comment'],
-  ['Shift+U', 'Upvote'],
   ['Shift+S', 'Save'],
   ['Shift+X', 'Hide story'],
   ['u', 'Undo hide'],
   ['Shift+H', 'Back'],
   ['Shift+K', 'Forward'],
   [
-    'g, then t n p c a s b u',
-    'Top, new, past, comments, ask, show, saved, user profile',
+    'g, then t n p c a s b',
+    'Top, new, past, comments, ask, show, saved',
   ],
   ['r', 'Refresh'],
   ['?', 'Show this help'],
@@ -57,7 +56,6 @@ export function installKeyboard(app: AppModel) {
     a: 'ask',
     s: 'show',
     b: 'saved',
-    u: 'user',
   };
   const own = (element: HTMLElement | null, selector: string) =>
     element?.querySelector<HTMLElement>(
@@ -156,12 +154,6 @@ export function installKeyboard(app: AppModel) {
         break;
       case 'r':
         void app.refresh(true);
-        break;
-      case 'U':
-        (
-          own(selected, '.upvote-btn') ||
-          (!selected ? card('.upvote-btn') : null)
-        )?.click();
         break;
       case 'S':
         (

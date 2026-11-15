@@ -1,5 +1,5 @@
 import { FEEDS, type Feed, type ProfileTab, type Route } from '../types';
-const profileTabs = new Set(['submissions', 'comments', 'saved', 'upvoted']);
+const profileTabs = new Set(['submissions', 'comments']);
 export function parseRoute(hash: string, username: string): Route {
   const path = (hash || '#/top').replace(/^#/, '');
   const [resource, anchor] = path.split('#');
