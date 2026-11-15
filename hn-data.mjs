@@ -181,8 +181,8 @@ export function createClient(options = {}) {
     page = 0,
     ranking = feedSnapshots.get(feed) || peek(`ranking_${feed}_v2`)?.data,
   ) {
-    return feed === 'top'
-      ? `feed_v2_top_${ranking?.version || 'empty'}_${page}`
+    return feed === 'top' || feed === 'new' || feed === 'show'
+      ? `feed_v2_${feed}_${ranking?.version || 'empty'}_${page}`
       : `feed_v2_${feed}_${page}`;
   }
   function itemKey(id) {
@@ -315,7 +315,7 @@ export function createClient(options = {}) {
               ? 'show_hn'
               : 'story';
         const tagsParam =
-          feed === 'top'
+          feed === 'top' || feed === 'new' || feed === 'show'
             ? `story,(${ids.map((id) => `story_${id}`).join(',')})`
             : tag;
         const params = new URLSearchParams({
@@ -336,7 +336,7 @@ export function createClient(options = {}) {
         } catch (err) {
           searchError = err;
         }
-        if (feed !== 'top') {
+        if (feed !== 'top' && feed !== 'new' && feed !== 'show') {
           if (searchError && searchError.message?.startsWith('HTTP')) {
             throw searchError;
           }
@@ -387,11 +387,11 @@ export function createClient(options = {}) {
           }),
         );
         const stories = ids.map((id) => found.get(id)).filter(Boolean);
-        const finalStories = stories.length ? stories : hits.map(normalizeHit);
+        const finalStories = stories.length ? stories : feed === 'new' || feed === 'show' ? [] : hits.map(normalizeHit);
         if (!finalStories.length && searchError) throw searchError;
         return {
           stories: finalStories,
-          hasMore: feed === 'top' ? hasMore : finalStories.length === 30,
+          hasMore: feed === 'top' || feed === 'new' || feed === 'show' ? hasMore : finalStories.length === 30,
         };
       },
       settings,
