@@ -321,7 +321,9 @@ export function createClient(options = {}) {
         const params = new URLSearchParams({
           tags: tagsParam,
           hitsPerPage: String(ids.length),
-          page: String(page),
+          // The ID filter already selects this ranking page; paginate that
+          // filtered result from zero rather than skipping its only page.
+          page: String(feed === 'top' || feed === 'new' || feed === 'show' ? 0 : page),
         });
         let hits = [];
         let searchError = null;

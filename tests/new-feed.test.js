@@ -43,3 +43,26 @@ test('show feed preserves the API order even when search results differ', async 
   assert.deepEqual(page.stories.map(story => story.id), [20, 19, 18]);
   assert.equal(page.hasMore, false);
 });
+
+test('show feed searches the first result page for each slice of ranked IDs', async () => {
+  const { createClient } = await import('../hn-data.mjs');
+  const ids = Array.from({ length: 60 }, (_, index) => 1000 - index);
+  const fetch = async url => {
+    if (url.endsWith('/showstories.json')) {
+      return { ok: true, json: async () => ids };
+    }
+    assert.ok(url.includes('/search?'), `unexpected fallback request: ${url}`);
+    const params = new URL(url).searchParams;
+    assert.equal(params.get('page'), '0');
+    const matches = [...params.get('tags').matchAll(/story_(\d+)/g)];
+    return {
+      ok: true,
+      json: async () => ({ hits: matches.reverse().map(([, id]) => ({ objectID: id, title: `Show HN: ${id}` })) }),
+    };
+  };
+  const api = createClient({ fetch, storage: null });
+  await api.feedPage('show');
+  const second = await api.feedPage('show', 1);
+  assert.deepEqual(second.stories.map(story => story.id), ids.slice(30));
+  assert.equal(second.hasMore, false);
+});
